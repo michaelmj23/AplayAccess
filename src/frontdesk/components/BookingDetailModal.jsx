@@ -266,7 +266,10 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
   // pendingAction: { type, amenityId?, amenityName?, amenityTotal? } | null
   const [pendingAction,    setPendingAction]    = useState(null);
   const [transferOpen,     setTransferOpen]     = useState(false);
-  const [rescheduleOpen,   setRescheduleOpen]   = useState(false);
+  // null when closed; 'schedule' or 'room' selects which picker the
+  // shared RescheduleModal exposes. Both open against the same backend
+  // endpoint (staff-reschedule).
+  const [rescheduleMode,   setRescheduleMode]   = useState(null);
   const [transferRoomId,   setTransferRoomId]   = useState('');
   const [transferring,     setTransferring]     = useState(false);
   // Separate confirm-modal step for transfers. Staff first pick a room
@@ -2525,20 +2528,26 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
                   payment first (which moves the booking to Confirmed), then
                   check in. The backend enforces this too; this hides the
                   button so staff don't try the disallowed path. */}
-              {/* Reschedule — Confirmed bookings only. Lets staff move
-                  a pre-stay booking to a different date, slot, or room.
-                  Same backend as the guest self-serve reschedule but
-                  under admin middleware with looser policy: no 24h
-                  lead-time cutoff, upgrades allowed (balance accrues
-                  for the guest to settle at check-in). Hidden once the
-                  guest is Checked In — use the Transfer button below
-                  for in-stay room moves (different endpoint, keeps the
-                  stay window intact). */}
+              {/* Two separate pre-stay actions for Confirmed bookings:
+                  Reschedule = change date/slot/length (same room).
+                  Transfer  = change room (same date/slot/length).
+                  Both hit the same staff-reschedule backend; the mode
+                  prop on RescheduleModal hides the irrelevant picker so
+                  each flow is single-purpose. For in-stay room moves
+                  (Checked In) the dedicated Transfer button further
+                  down uses the separate transferRoom endpoint. */}
               {booking.status === 'Confirmed' && !isExpiredPending(booking) && (
-                <button type="button" onClick={() => setRescheduleOpen(true)}
+                <button type="button" onClick={() => setRescheduleMode('schedule')}
                   disabled={actionLoading}
                   className="inline-flex items-center justify-center min-h-11 px-4 py-2 bg-sky-600 text-white rounded text-sm font-medium hover:bg-sky-700 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:ring-offset-2">
                   <i className="fas fa-calendar-pen mr-1" aria-hidden="true"></i>Reschedule
+                </button>
+              )}
+              {booking.status === 'Confirmed' && !isExpiredPending(booking) && (
+                <button type="button" onClick={() => setRescheduleMode('room')}
+                  disabled={actionLoading}
+                  className="inline-flex items-center justify-center min-h-11 px-4 py-2 bg-violet-600 text-white rounded text-sm font-medium hover:bg-violet-700 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:ring-offset-2">
+                  <i className="fas fa-exchange-alt mr-1" aria-hidden="true"></i>Transfer
                 </button>
               )}
               {booking.status === 'Confirmed' && !isExpiredPending(booking) && (() => {
@@ -2642,9 +2651,10 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
           backend index() response (bookingId, roomId, bookingType,
           checkIn, discount, amenities, paidAmount, nights). */}
       <RescheduleModal
-        open={rescheduleOpen}
+        open={!!rescheduleMode}
         staffMode
-        booking={rescheduleOpen ? {
+        mode={rescheduleMode || 'both'}
+        booking={rescheduleMode ? {
           bookingId:   booking.bookingId ?? booking.id,
           roomId:      booking.roomId,
           roomType:    booking.roomType,
@@ -2661,16 +2671,17 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
             addonId:   a.addonId ?? a.addon_id,
           })),
         } : null}
-        onClose={() => setRescheduleOpen(false)}
+        onClose={() => setRescheduleMode(null)}
         onSuccess={(res) => {
-          setRescheduleOpen(false);
+          const headline = rescheduleMode === 'room' ? 'Room transferred.' : 'Booking rescheduled.';
+          setRescheduleMode(null);
           const extra = res?.balance > 0.01
             ? ` Balance ${fmtMoney(res.balance)} due at check-in.`
             : '';
           const dropped = Array.isArray(res?.droppedFixtures) && res.droppedFixtures.length > 0
             ? ` Dropped: ${res.droppedFixtures.join(', ')}.`
             : '';
-          showToast?.(`Booking rescheduled.${extra}${dropped}`, 'success');
+          showToast?.(`${headline}${extra}${dropped}`, 'success');
           onReload?.();
           onUpdated?.(res?.data);
         }}

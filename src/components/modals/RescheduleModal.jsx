@@ -78,7 +78,19 @@ const STAFF_SLOT_OPTIONS = [
   { value: "24hr-pm", label: "24 Hours (PM)", hours: "6 PM – 6 PM next day" },
 ];
 
-export default function RescheduleModal({ open, booking, onClose, onSuccess, staffMode = false }) {
+// mode: 'both' (default) exposes everything — guest Change flow and
+// staffMode can both use this; 'schedule' hides the room list and
+// locks target to the booking's current room (change date/slot/nights);
+// 'room' hides the date/slot/nights pickers and locks those to the
+// booking's current values (change room only).
+export default function RescheduleModal({
+  open,
+  booking,
+  onClose,
+  onSuccess,
+  staffMode = false,
+  mode = "both",
+}) {
   const [rooms, setRooms]           = useState([]);
   const [roomsLoading, setRoomsLoading] = useState(false);
   const [availability, setAvailability] = useState([]);
@@ -98,18 +110,30 @@ export default function RescheduleModal({ open, booking, onClose, onSuccess, sta
   // 24hr stay doesn't silently collapse to 1 night on reschedule.
   useEffect(() => {
     if (!open || !booking) return;
-    // Guest: lead-time cutoff pushes earliest date to tomorrow.
-    // Staff: can reschedule into today (live board visibility).
-    setDate(staffMode ? todayIso() : minDateIso());
-    const initSlot = staffMode
+    const bookingDate = booking.checkIn ? String(booking.checkIn).slice(0, 10) : "";
+    const normalisedSlot = staffMode
       ? (booking.bookingType || "day")
       : (booking.bookingType === "24hr-pm" ? "24hr" : (booking.bookingType || "day"));
-    setSlot(initSlot);
-    const is24 = initSlot === "24hr" || initSlot === "24hr-pm";
-    setNights(is24 ? Math.max(1, Number(booking.nights ?? 1)) : 1);
+    const currentNights = Number(booking.nights ?? 1);
+
+    // In 'room' mode the date/slot/nights are locked to the booking's
+    // current values — staff is only changing rooms, same window.
+    // In every other mode the defaults are: today-or-tomorrow for the
+    // date, booking's current slot, booking's current nights.
+    if (mode === "room") {
+      setDate(bookingDate);
+      setSlot(normalisedSlot);
+      setNights(Math.max(1, currentNights));
+    } else {
+      setDate(staffMode ? todayIso() : minDateIso());
+      setSlot(normalisedSlot);
+      const is24 = normalisedSlot === "24hr" || normalisedSlot === "24hr-pm";
+      setNights(is24 ? Math.max(1, currentNights) : 1);
+    }
+
     setTargetRoomId(booking.roomId ?? null);
     setError("");
-  }, [open, booking, staffMode]);
+  }, [open, booking, staffMode, mode]);
 
   // Clamp nights back to 1 whenever the slot leaves 24hr/24hr-pm —
   // Day/Night bookings are single-window only and the backend rejects
@@ -292,12 +316,24 @@ export default function RescheduleModal({ open, booking, onClose, onSuccess, sta
           </div>
           <div className="flex-1 min-w-0">
             <h3 className="text-base font-bold text-slate-900">
-              {staffMode ? "Reschedule booking" : "Change booking"}
+              {mode === "room"
+                ? (staffMode ? "Transfer room" : "Change room")
+                : mode === "schedule"
+                  ? (staffMode ? "Reschedule booking" : "Change schedule")
+                  : (staffMode ? "Reschedule booking" : "Change booking")}
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              {staffMode
-                ? "Move this booking to a different date, slot, or room. Upgrades create a balance the guest settles at check-in."
-                : "Move your stay to a different date, slot, or room. Available up to 24 hours before check-in · One change allowed per booking."}
+              {mode === "room"
+                ? (staffMode
+                    ? "Move this booking to a different room. Dates and slot stay the same. Upgrades create a balance the guest settles at check-in."
+                    : "Move your stay to a different room. Dates stay the same.")
+                : mode === "schedule"
+                  ? (staffMode
+                      ? "Move this booking to a different date, slot, or length of stay. Room stays the same. Upgrades create a balance the guest settles at check-in."
+                      : "Move your stay to a different date or slot. Room stays the same. Available up to 24 hours before check-in · One change allowed per booking.")
+                  : (staffMode
+                      ? "Move this booking to a different date, slot, or room. Upgrades create a balance the guest settles at check-in."
+                      : "Move your stay to a different date, slot, or room. Available up to 24 hours before check-in · One change allowed per booking.")}
             </p>
           </div>
           <button type="button" onClick={onClose} aria-label="Close"
@@ -317,7 +353,9 @@ export default function RescheduleModal({ open, booking, onClose, onSuccess, sta
           </p>
         </div>
 
-        {/* Target picker */}
+        {/* Target picker — hidden in 'room' mode (staff is only
+            changing rooms; the schedule is locked). */}
+        {mode !== "room" && (
         <div className={`grid grid-cols-1 ${(slot === "24hr" || slot === "24hr-pm") ? "md:grid-cols-3" : "md:grid-cols-2"} gap-3 mb-4`}>
           <label className="block">
             <span className="text-xs font-semibold text-slate-700">New date</span>
@@ -357,7 +395,11 @@ export default function RescheduleModal({ open, booking, onClose, onSuccess, sta
           )}
         </div>
 
-        {/* Room list */}
+        )}
+
+        {/* Room list — hidden in 'schedule' mode (staff/guest is only
+            moving the date/slot; the room stays locked). */}
+        {mode !== "schedule" && (
         <div className="mb-4">
           <p className="text-xs font-semibold text-slate-700 mb-2">
             Room
@@ -412,6 +454,7 @@ export default function RescheduleModal({ open, booking, onClose, onSuccess, sta
             </ul>
           )}
         </div>
+        )}
 
         {/* Preview */}
         {targetRoom && (
@@ -491,7 +534,11 @@ export default function RescheduleModal({ open, booking, onClose, onSuccess, sta
             className="px-4 py-1.5 text-xs font-semibold text-white bg-sky-600 hover:bg-sky-700 rounded-md disabled:opacity-50 disabled:cursor-not-allowed">
             {submitting
               ? <><i className="fas fa-spinner fa-spin mr-1" />Updating…</>
-              : (staffMode ? "Reschedule booking" : "Confirm change")}
+              : mode === "room"
+                ? (staffMode ? "Transfer room" : "Change room")
+                : mode === "schedule"
+                  ? (staffMode ? "Reschedule" : "Change schedule")
+                  : (staffMode ? "Reschedule" : "Confirm change")}
           </button>
         </div>
       </div>
