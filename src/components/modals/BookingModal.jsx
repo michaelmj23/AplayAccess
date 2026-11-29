@@ -416,6 +416,10 @@ export default function BookingModal({ open, onClose, selectedRoom, rooms, onBoo
       return;
     }
     let cancelled = false;
+    // Pool-wide pass for every visible room's badge. Per-unit override
+    // (when the guest picks a specific unit) is handled in the second
+    // effect below so the badges keep the room-wide number while the
+    // chosen rooms get a tighter per-unit cap.
     api.get(`/api/availability/max-nights`, {
       params: {
         room_ids:     allPickableRoomIds.join(','),
@@ -435,6 +439,40 @@ export default function BookingModal({ open, onClose, selectedRoom, rooms, onBoo
       .catch(() => { if (!cancelled) setMaxNightsByRoom({}); });
     return () => { cancelled = true; };
   }, [visitDate, bookingType, is24NightType, allPickableRoomIds.join('|')]);
+
+  // Per-unit override: when the guest picks a specific unit for one
+  // of their selected rooms, overwrite that room's maxNights entry
+  // with a per-unit value. Pool count overstates availability when
+  // the chosen unit is held mid-window while others are free, so
+  // without this the check-out picker would allow a nights span
+  // that 422s at submit.
+  useEffect(() => {
+    if (!visitDate || !is24NightType) return;
+    const picks = Object.entries(unitByRoom)
+      .filter(([rid, u]) => u != null && allSelectedRoomIds.includes(String(rid)));
+    if (picks.length === 0) return;
+    let cancelled = false;
+    Promise.all(picks.map(([rid, unit]) =>
+      api.get(`/api/availability/max-nights`, {
+        params: {
+          room_id:       rid,
+          date:          visitDate,
+          booking_type:  bookingType,
+          assigned_unit: unit,
+        },
+      })
+        .then(r => [rid, Number(r?.data?.data?.max_nights ?? 30)])
+        .catch(() => [rid, 30])
+    )).then(entries => {
+      if (cancelled) return;
+      setMaxNightsByRoom(prev => {
+        const next = { ...prev };
+        for (const [rid, n] of entries) next[rid] = n;
+        return next;
+      });
+    });
+    return () => { cancelled = true; };
+  }, [visitDate, bookingType, is24NightType, unitByRoom, allSelectedRoomIds.join('|')]);
 
   // Minimum across all selected rooms is the effective cap for the
   // check-out picker. Fall back to 30 when nothing has loaded yet.

@@ -492,14 +492,28 @@ export default function WalkIn({ embedded = false }) {
       return;
     }
     let cancelled = false;
+    // Per-room max-nights. When a specific unit has been picked on
+    // this room (primary form.assigned_unit for form.roomId, or any
+    // sibling's ar.assigned_unit for its roomId), pass it so the
+    // backend caps against that unit — pool count would otherwise
+    // allow a nights span that 422s at submit.
+    const unitForRoom = (rid) => {
+      if (String(rid) === String(form.roomId) && form.assigned_unit != null) {
+        return Number(form.assigned_unit);
+      }
+      const sibling = (form.additionalRooms || []).find(ar => String(ar.roomId) === String(rid));
+      if (sibling?.assigned_unit != null) return Number(sibling.assigned_unit);
+      return null;
+    };
     Promise.all(
-      allWalkInRoomIds.map(rid =>
-        api.get(`/api/availability/max-nights`, {
-          params: { room_id: rid, date: form.date, booking_type: form.bookingType },
-        })
+      allWalkInRoomIds.map(rid => {
+        const u = unitForRoom(rid);
+        const params = { room_id: rid, date: form.date, booking_type: form.bookingType };
+        if (u != null) params.assigned_unit = u;
+        return api.get(`/api/availability/max-nights`, { params })
           .then(r => [rid, Number(r?.data?.data?.max_nights ?? 30)])
-          .catch(() => [rid, 30])
-      )
+          .catch(() => [rid, 30]);
+      })
     ).then(entries => {
       if (cancelled) return;
       const next = {};
@@ -507,8 +521,15 @@ export default function WalkIn({ embedded = false }) {
       setMaxNightsByRoom(next);
     });
     return () => { cancelled = true; };
-    // allWalkInRoomIds is a Set dumped to array; stringify for dep stability.
-  }, [form.date, form.bookingType, is24hr, allWalkInRoomIds.join('|')]);
+    // allWalkInRoomIds is a Set dumped to array; stringify for dep
+    // stability. form.assigned_unit + the siblings' picks are joined
+    // into a key so a change in either kind triggers the refetch.
+  }, [
+    form.date, form.bookingType, is24hr,
+    allWalkInRoomIds.join('|'),
+    form.assigned_unit,
+    (form.additionalRooms || []).map(ar => `${ar.roomId}:${ar.assigned_unit ?? ''}`).join('|'),
+  ]);
 
   const walkinMaxNightsCap = useMemo(() => {
     if (!is24hr) return 30;

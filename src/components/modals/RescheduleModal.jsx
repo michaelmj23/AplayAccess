@@ -229,21 +229,24 @@ export default function RescheduleModal({
       return;
     }
     let cancelled = false;
-    api.get(`/api/availability/max-nights`, {
-      params: {
-        room_id:           targetRoomId,
-        date,
-        booking_type:      slot,
-        except_booking_id: booking?.bookingId,
-      },
-    })
+    const params = {
+      room_id:           targetRoomId,
+      date,
+      booking_type:      slot,
+      except_booking_id: booking?.bookingId,
+    };
+    // Per-unit cap when the user picked a specific target unit —
+    // pool count would overstate the ceiling when the chosen unit
+    // is held mid-window while others are free.
+    if (targetUnit != null) params.assigned_unit = Number(targetUnit);
+    api.get(`/api/availability/max-nights`, { params })
       .then(res => {
         if (cancelled) return;
         setMaxNightsForTarget(Math.max(1, Math.min(30, Number(res?.data?.data?.max_nights ?? 30))));
       })
       .catch(() => { if (!cancelled) setMaxNightsForTarget(30); });
     return () => { cancelled = true; };
-  }, [open, date, slot, targetRoomId, booking?.bookingId, is24Slot]);
+  }, [open, date, slot, targetRoomId, targetUnit, booking?.bookingId, is24Slot]);
 
   // Shrink nights if target room can't accommodate the current count.
   useEffect(() => {
