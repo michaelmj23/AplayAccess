@@ -146,13 +146,13 @@ export default function BookingModal({ open, onClose, selectedRoom, rooms, onBoo
   // — fixture package addons still auto-attach server-side per-room.
   const [additionalRooms, setAdditionalRooms] = useState([]); // {tempId, roomId, bookingType?, nights?}
   const [visitDate, setVisitDate]     = useState("");
-  // Guest-picked unit number (1-indexed) for a multi-unit primary
-  // room. null = "any available" — backend auto-picks lowest free on
-  // create. Resets when the primary room changes or the modal opens.
-  const [primaryUnit, setPrimaryUnit] = useState(null);
-  // Per-unit availability for the currently-selected primary room on
-  // this date/slot. Only fetched when the room is multi-unit.
-  const [primaryUnitAvail, setPrimaryUnitAvail] = useState([]);
+  // Per-room guest-picked unit number: { roomId: unitNumber|null }.
+  // Null (or absent) = "any available" — backend auto-picks lowest
+  // free. Supports primary + every sibling in a multi-room booking.
+  const [unitByRoom, setUnitByRoom] = useState({});
+  // Per-unit availability keyed by room id. Only fetched for currently
+  // selected (primary + sibling) multi-unit rooms.
+  const [unitAvailByRoom, setUnitAvailByRoom] = useState({});
   // Room selection is tracked by its primary-key id so duplicate names
   // can't collapse availability / metadata / submitted-id onto the wrong
   // record. The optional `selectedRoom` prop is a display name from
@@ -672,8 +672,8 @@ export default function BookingModal({ open, onClose, selectedRoom, rooms, onBoo
       setPricing(DEFAULTS);
       setStep(1);
       setShowRequests(false);
-      setPrimaryUnit(null);
-      setPrimaryUnitAvail([]);
+      setUnitByRoom({});
+      setUnitAvailByRoom({});
 
       // Rebook prefill from a past booking. Carries structural choices
       // (room, slot type, nights) but leaves date, promo, guest count,
@@ -825,19 +825,15 @@ export default function BookingModal({ open, onClose, selectedRoom, rooms, onBoo
   const [optionalQtys, setOptionalQtys] = useState({});
   useEffect(() => { setOptionalQtys({}); }, [roomId]);
 
-  // Reset unit pick whenever the primary room changes — the chosen
-  // label doesn't apply to a different room.
-  useEffect(() => { setPrimaryUnit(null); }, [roomId]);
-
-  // Fetch per-unit availability for the primary room when it's multi-
-  // unit AND we have a date/slot context. Hits the same endpoint the
-  // room card badge uses, keyed by room/date/slot. For single-unit
-  // rooms this is skipped (no picker renders).
+  // Fetch per-unit availability for EVERY selected multi-unit room
+  // (primary + siblings) when date/slot changes. One shared call to
+  // /api/availability returns per-room units for all of them. Siblings
+  // sharing the same room id reuse the same picker because the unit
+  // pick still lives per-room (one booking-sibling per unit on that
+  // room is the backend's natural result anyway).
   useEffect(() => {
-    const picked = rooms.find(r => String(r.id) === String(roomId));
-    const qty    = Number(picked?.quantity ?? 1);
-    if (!roomId || !visitDate || qty <= 1) {
-      setPrimaryUnitAvail([]);
+    if (!visitDate || allSelectedRoomIds.length === 0) {
+      setUnitAvailByRoom({});
       return;
     }
     let cancelled = false;
@@ -845,12 +841,31 @@ export default function BookingModal({ open, onClose, selectedRoom, rooms, onBoo
     api.get(`/api/availability?${params}`)
       .then(r => {
         if (cancelled) return;
-        const row = (r?.data?.data ?? []).find(x => String(x.id) === String(roomId));
-        setPrimaryUnitAvail(Array.isArray(row?.units) ? row.units : []);
+        const data = r?.data?.data ?? [];
+        const out = {};
+        for (const rid of allSelectedRoomIds) {
+          const row = data.find(x => String(x.id) === String(rid));
+          const qty = Number(row?.quantity ?? 0);
+          if (qty > 1 && Array.isArray(row?.units)) out[String(rid)] = row.units;
+        }
+        setUnitAvailByRoom(out);
       })
-      .catch(() => { if (!cancelled) setPrimaryUnitAvail([]); });
+      .catch(() => { if (!cancelled) setUnitAvailByRoom({}); });
     return () => { cancelled = true; };
-  }, [roomId, visitDate, bookingType, rooms]);
+  }, [visitDate, bookingType, allSelectedRoomIds.join('|')]);
+
+  // Garbage-collect stale unit picks: any entry whose room is no
+  // longer in the selected set is removed so submit doesn't send a
+  // ghost choice. Keeps the state tight.
+  useEffect(() => {
+    setUnitByRoom(prev => {
+      const next = {};
+      for (const [rid, val] of Object.entries(prev)) {
+        if (allSelectedRoomIds.includes(String(rid))) next[rid] = val;
+      }
+      return next;
+    });
+  }, [allSelectedRoomIds.join('|')]);
 
   // Rebook prefill for addons. Runs AFTER the roomId-change reset
   // above (same commit, declared later), so the empty-reset doesn't
@@ -1182,19 +1197,28 @@ export default function BookingModal({ open, onClose, selectedRoom, rooms, onBoo
       // Backend treats missing per-row type/nights as "inherit from
       // top-level" — degenerating exactly to single-type-per-group.
       if (additionalRooms.length > 0) {
-        // Primary room carries the unit pick; additional rooms let the
-        // backend auto-assign (per-room unit pickers in the group flow
-        // can land as a follow-up if demand surfaces).
+        // Each room entry (primary + siblings) picks up its own
+        // unit pick from unitByRoom. Null = backend auto-pick.
+        // Multi-sibling on the SAME room id still works because the
+        // backend assigns distinct units per sibling in order; the
+        // explicit pick applies to the first slot — subsequent ones
+        // auto-pick around it.
         bookingPayload.rooms = [
-          { room_id: room.id, amenities: pickedAmenities, assigned_unit: primaryUnit },
+          {
+            room_id: room.id,
+            amenities: pickedAmenities,
+            assigned_unit: unitByRoom[String(room.id)] ?? null,
+          },
           ...additionalRoomRows.map(r => ({
             room_id: Number(r.ar.roomId),
             amenities: [],
+            assigned_unit: unitByRoom[String(r.ar.roomId)] ?? null,
           })),
         ];
       } else {
         bookingPayload.room_id = room.id;
-        if (primaryUnit != null) bookingPayload.assigned_unit = primaryUnit;
+        const u = unitByRoom[String(room.id)];
+        if (u != null) bookingPayload.assigned_unit = u;
         if (pickedAmenities.length > 0) bookingPayload.amenities = pickedAmenities;
       }
 
@@ -2347,39 +2371,50 @@ export default function BookingModal({ open, onClose, selectedRoom, rooms, onBoo
                           is multi-unit and per-unit availability has
                           loaded. 'Any available' is the default pick
                           — backend auto-assigns the lowest free unit. */}
-                      {selected && Number(r.quantity ?? 1) > 1 && primaryUnitAvail.length > 0 && (
-                        <div className="mt-2 rounded-lg bg-indigo-50 border border-indigo-200 px-3 py-2">
-                          <p className="text-xs font-semibold text-indigo-900 mb-1.5">
-                            <i className="fas fa-key mr-1" aria-hidden="true"></i>
-                            Pick a {r.category === 'cottage' ? 'cottage' : r.category === 'pavilion' ? 'pavilion' : 'unit'}
-                            <span className="ml-1 font-normal text-indigo-700/70">(or leave to us)</span>
-                          </p>
-                          <div className="flex flex-wrap gap-1.5">
-                            <button type="button"
-                              onClick={() => setPrimaryUnit(null)}
-                              className={`text-xs px-2.5 py-1 rounded-full border transition-colors ${
-                                primaryUnit === null
-                                  ? 'border-indigo-500 bg-white text-indigo-800 font-semibold'
-                                  : 'border-indigo-200 bg-white/70 text-indigo-700 hover:border-indigo-400'
-                              }`}>Any available</button>
-                            {primaryUnitAvail.map(u => (
-                              <button key={u.index} type="button"
-                                disabled={!u.available}
-                                onClick={() => setPrimaryUnit(u.index)}
+                      {/* Per-room unit chip picker. Reads from the
+                          per-room map so each selected card (primary
+                          or sibling) tracks its OWN pick. Pool-wide
+                          availability comes from unitAvailByRoom —
+                          one /api/availability call covers all of
+                          them. */}
+                      {selected && Number(r.quantity ?? 1) > 1 && (unitAvailByRoom[String(r.id)]?.length ?? 0) > 0 && (() => {
+                        const avail = unitAvailByRoom[String(r.id)] ?? [];
+                        const picked = unitByRoom[String(r.id)] ?? null;
+                        const pick = (val) => setUnitByRoom(prev => ({ ...prev, [String(r.id)]: val }));
+                        return (
+                          <div className="mt-2 rounded-lg bg-indigo-50 border border-indigo-200 px-3 py-2">
+                            <p className="text-xs font-semibold text-indigo-900 mb-1.5">
+                              <i className="fas fa-key mr-1" aria-hidden="true"></i>
+                              Pick a {r.category === 'cottage' ? 'cottage' : r.category === 'pavilion' ? 'pavilion' : 'unit'}
+                              <span className="ml-1 font-normal text-indigo-700/70">(or leave to us)</span>
+                            </p>
+                            <div className="flex flex-wrap gap-1.5">
+                              <button type="button"
+                                onClick={() => pick(null)}
                                 className={`text-xs px-2.5 py-1 rounded-full border transition-colors ${
-                                  primaryUnit === u.index
+                                  picked === null
                                     ? 'border-indigo-500 bg-white text-indigo-800 font-semibold'
-                                    : u.available
-                                      ? 'border-indigo-200 bg-white/70 text-indigo-700 hover:border-indigo-400'
-                                      : 'border-slate-200 bg-slate-50 text-slate-400 line-through cursor-not-allowed'
-                                }`}>
-                                {u.label}
-                                {!u.available && <span className="ml-1 text-[9px]">booked</span>}
-                              </button>
-                            ))}
+                                    : 'border-indigo-200 bg-white/70 text-indigo-700 hover:border-indigo-400'
+                                }`}>Any available</button>
+                              {avail.map(u => (
+                                <button key={u.index} type="button"
+                                  disabled={!u.available}
+                                  onClick={() => pick(u.index)}
+                                  className={`text-xs px-2.5 py-1 rounded-full border transition-colors ${
+                                    picked === u.index
+                                      ? 'border-indigo-500 bg-white text-indigo-800 font-semibold'
+                                      : u.available
+                                        ? 'border-indigo-200 bg-white/70 text-indigo-700 hover:border-indigo-400'
+                                        : 'border-slate-200 bg-slate-50 text-slate-400 line-through cursor-not-allowed'
+                                  }`}>
+                                  {u.label}
+                                  {!u.available && <span className="ml-1 text-[9px]">booked</span>}
+                                </button>
+                              ))}
+                            </div>
                           </div>
-                        </div>
-                      )}
+                        );
+                      })()}
                       </div>
                     );
                   };
