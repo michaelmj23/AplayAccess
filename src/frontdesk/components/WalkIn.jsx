@@ -16,6 +16,27 @@ import { fmtMoney, localDateStr } from '../../lib/format';
 // ─── helpers ──────────────────────────────────────────────────────────────────
 const todayStr = () => localDateStr();
 
+// ISO (YYYY-MM-DD) local-date arithmetic for the check-out date picker.
+function addDaysIso(iso, n) {
+  if (!iso) return "";
+  const [y, m, d] = iso.split("-").map(Number);
+  if (!y || !m || !d) return "";
+  const dt = new Date(y, m - 1, d);
+  dt.setDate(dt.getDate() + n);
+  const yy = dt.getFullYear();
+  const mm = String(dt.getMonth() + 1).padStart(2, "0");
+  const dd = String(dt.getDate()).padStart(2, "0");
+  return `${yy}-${mm}-${dd}`;
+}
+function diffDaysIso(startIso, endIso) {
+  if (!startIso || !endIso) return 0;
+  const [sy, sm, sd] = startIso.split("-").map(Number);
+  const [ey, em, ed] = endIso.split("-").map(Number);
+  const a = new Date(sy, sm - 1, sd);
+  const b = new Date(ey, em - 1, ed);
+  return Math.round((b - a) / 86400000);
+}
+
 
 // Addons are fetched from API — no hardcoded catalog
 
@@ -1362,37 +1383,33 @@ export default function WalkIn({ embedded = false }) {
                           )}
                         </div>
 
-                        {/* Multi-night stepper. Caps at 14 nights to match
-                            backend validator. Buttons mutate form.nights;
-                            display is tabular so layout doesn't shift. */}
-                        <div className="flex items-center justify-between rounded-lg border border-amber-200 bg-amber-50 px-3 py-2">
-                          <div className="text-xs text-amber-900">
-                            <i className="fas fa-moon mr-1.5" aria-hidden="true"></i>
-                            Number of nights
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => setField('nights', Math.max(1, Number(form.nights) - 1))}
-                              disabled={form.nights <= 1}
-                              className="w-7 h-7 rounded-md bg-white border border-amber-300 text-amber-700 text-xs font-bold disabled:opacity-40 disabled:cursor-not-allowed hover:bg-amber-100"
-                              aria-label="Decrease nights"
-                            >
-                              <i className="fas fa-minus" aria-hidden="true"></i>
-                            </button>
-                            <span className="min-w-[2.5rem] text-center text-sm font-bold text-amber-900 tabular-nums">
-                              {form.nights} {form.nights === 1 ? 'night' : 'nights'}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => setField('nights', Math.min(30, Number(form.nights) + 1))}
-                              disabled={form.nights >= 30}
-                              className="w-7 h-7 rounded-md bg-white border border-amber-300 text-amber-700 text-xs font-bold disabled:opacity-40 disabled:cursor-not-allowed hover:bg-amber-100"
-                              aria-label="Increase nights"
-                            >
-                              <i className="fas fa-plus" aria-hidden="true"></i>
-                            </button>
-                          </div>
+                        {/* Check-out date picker. nights is derived from
+                            (checkout - visitDate). Max 30 nights matches
+                            backend validator. */}
+                        <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5">
+                          <label className="block">
+                            <div className="flex items-center justify-between text-xs text-amber-900 mb-1.5">
+                              <span>
+                                <i className="fas fa-moon mr-1.5" aria-hidden="true"></i>
+                                Check-out date
+                              </span>
+                              <span className="font-bold tabular-nums">
+                                {form.nights} {form.nights === 1 ? 'night' : 'nights'}
+                              </span>
+                            </div>
+                            <input
+                              type="date"
+                              value={addDaysIso(form.visitDate, form.nights)}
+                              min={addDaysIso(form.visitDate, 1)}
+                              max={addDaysIso(form.visitDate, 30)}
+                              onChange={(e) => {
+                                const n = diffDaysIso(form.visitDate, e.target.value);
+                                if (n >= 1 && n <= 30) setField('nights', n);
+                              }}
+                              className="w-full rounded-md border border-amber-300 bg-white px-3 py-2 text-sm text-amber-900 focus:outline-none focus:ring-2 focus:ring-amber-400"
+                              aria-label="Check-out date"
+                            />
+                          </label>
                         </div>
                       </div>
                     )}

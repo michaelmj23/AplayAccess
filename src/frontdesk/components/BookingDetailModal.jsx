@@ -2,6 +2,7 @@
 import { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import Modal from '../../components/modals/Modal.jsx';
+import RescheduleModal from '../../components/modals/RescheduleModal.jsx';
 import {
   updateBookingStatus, checkInBooking, checkOutBooking, markBookingNoShow,
   addAmenity, updateAmenity, removeAmenity, downloadStaffReceipt, updateBookingGuests,
@@ -265,6 +266,7 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
   // pendingAction: { type, amenityId?, amenityName?, amenityTotal? } | null
   const [pendingAction,    setPendingAction]    = useState(null);
   const [transferOpen,     setTransferOpen]     = useState(false);
+  const [rescheduleOpen,   setRescheduleOpen]   = useState(false);
   const [transferRoomId,   setTransferRoomId]   = useState('');
   const [transferring,     setTransferring]     = useState(false);
   // Separate confirm-modal step for transfers. Staff first pick a room
@@ -2523,6 +2525,22 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
                   payment first (which moves the booking to Confirmed), then
                   check in. The backend enforces this too; this hides the
                   button so staff don't try the disallowed path. */}
+              {/* Reschedule — Confirmed bookings only. Lets staff move
+                  a pre-stay booking to a different date, slot, or room.
+                  Same backend as the guest self-serve reschedule but
+                  under admin middleware with looser policy: no 24h
+                  lead-time cutoff, upgrades allowed (balance accrues
+                  for the guest to settle at check-in). Hidden once the
+                  guest is Checked In — use the Transfer button below
+                  for in-stay room moves (different endpoint, keeps the
+                  stay window intact). */}
+              {booking.status === 'Confirmed' && !isExpiredPending(booking) && (
+                <button type="button" onClick={() => setRescheduleOpen(true)}
+                  disabled={actionLoading}
+                  className="inline-flex items-center justify-center min-h-11 px-4 py-2 bg-sky-600 text-white rounded text-sm font-medium hover:bg-sky-700 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:ring-offset-2">
+                  <i className="fas fa-calendar-pen mr-1" aria-hidden="true"></i>Reschedule
+                </button>
+              )}
               {booking.status === 'Confirmed' && !isExpiredPending(booking) && (() => {
                 // Same-day guard that mirrors Admin\BookingController::checkIn —
                 // backend rejects future-dated check-ins with 422. We keep the
@@ -2618,6 +2636,45 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
             </div>
           )}
       </div>
+      {/* Staff reschedule modal — Confirmed bookings only. Lives
+          outside the main Modal content so the shared RescheduleModal
+          handles its own focus/portal. Shape of booking matches
+          backend index() response (bookingId, roomId, bookingType,
+          checkIn, discount, amenities, paidAmount, nights). */}
+      <RescheduleModal
+        open={rescheduleOpen}
+        staffMode
+        booking={rescheduleOpen ? {
+          bookingId:   booking.bookingId ?? booking.id,
+          roomId:      booking.roomId,
+          roomType:    booking.roomType,
+          bookingType: booking.bookingType,
+          checkIn:     booking.checkIn,
+          nights:      booking.nights ?? 1,
+          paidAmount:  Number(booking.paidAmount ?? 0),
+          discount:    Number(booking.discount ?? 0),
+          amenities:   (booking.amenities ?? []).map(a => ({
+            name:      a.name,
+            qty:       a.qty,
+            unitPrice: a.unitPrice ?? a.unit_price ?? 0,
+            total:     a.total,
+            addonId:   a.addonId ?? a.addon_id,
+          })),
+        } : null}
+        onClose={() => setRescheduleOpen(false)}
+        onSuccess={(res) => {
+          setRescheduleOpen(false);
+          const extra = res?.balance > 0.01
+            ? ` Balance ${fmtMoney(res.balance)} due at check-in.`
+            : '';
+          const dropped = Array.isArray(res?.droppedFixtures) && res.droppedFixtures.length > 0
+            ? ` Dropped: ${res.droppedFixtures.join(', ')}.`
+            : '';
+          showToast?.(`Booking rescheduled.${extra}${dropped}`, 'success');
+          onReload?.();
+          onUpdated?.(res?.data);
+        }}
+      />
     </Modal>
   );
 }

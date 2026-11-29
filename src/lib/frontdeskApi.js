@@ -243,6 +243,15 @@ export async function addonAvailabilityForSlot({ date, bookingType, hour }) {
   return res.data;
 }
 
+// PATCH /api/admin/bookings/{id}/staff-reschedule — staff-initiated
+// reschedule / transfer for a Confirmed booking. Looser policy than
+// the guest endpoint: no 24h lead time, no count cap, upgrades allowed
+// (balance accrues on the booking; guest settles at check-in).
+export async function staffRescheduleBooking(bookingId, payload) {
+  const res = await api.patch(`/api/admin/bookings/${bookingId}/staff-reschedule`, payload);
+  return res.data;
+}
+
 // PATCH /api/admin/bookings/{id}/transfer-room — move a Checked In booking to another room
 export async function transferRoom(bookingId, roomId) {
   const res = await api.patch(`/api/admin/bookings/${bookingId}/transfer-room`, { room_id: roomId });

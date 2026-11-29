@@ -3,6 +3,7 @@ import Modal from "./Modal";
 import { api } from "../../lib/api";
 import { getResortRooms } from "../../lib/resortApi";
 import { rescheduleBooking } from "../../lib/bookingApi";
+import { staffRescheduleBooking } from "../../lib/frontdeskApi";
 import { RESORT_ID } from "../../lib/config";
 import { fmtMoney } from "../../lib/format";
 
@@ -23,11 +24,10 @@ import { fmtMoney } from "../../lib/format";
  * dropped on confirm; the preview card warns before the guest clicks.
  */
 
-const SLOT_OPTIONS = [
-  { value: "day",   label: "Day",   hours: "7 AM – 5 PM" },
-  { value: "night", label: "Night", hours: "6 PM – 6 AM next day" },
-  { value: "24hr",  label: "24 Hours", hours: "7 AM – 6 AM next day" },
-];
+function todayIso() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
 
 // min date = tomorrow (lead-time cutoff is 24h; backend enforces exact).
 function minDateIso() {
@@ -65,7 +65,20 @@ function rateForSlot(room, slot) {
   return Number(room.day_rate ?? 0);
 }
 
-export default function RescheduleModal({ open, booking, onClose, onSuccess }) {
+// Slot options. Guest UI stays on the 3 clean options; staff can also
+// pick 24hr-pm since legacy bookings and some operational preferences
+// (afternoon check-in start) use it.
+const GUEST_SLOT_OPTIONS = [
+  { value: "day",   label: "Day",     hours: "7 AM – 5 PM" },
+  { value: "night", label: "Night",   hours: "6 PM – 6 AM next day" },
+  { value: "24hr",  label: "24 Hours", hours: "7 AM – 6 AM next day" },
+];
+const STAFF_SLOT_OPTIONS = [
+  ...GUEST_SLOT_OPTIONS,
+  { value: "24hr-pm", label: "24 Hours (PM)", hours: "6 PM – 6 PM next day" },
+];
+
+export default function RescheduleModal({ open, booking, onClose, onSuccess, staffMode = false }) {
   const [rooms, setRooms]           = useState([]);
   const [roomsLoading, setRoomsLoading] = useState(false);
   const [availability, setAvailability] = useState([]);
@@ -85,20 +98,25 @@ export default function RescheduleModal({ open, booking, onClose, onSuccess }) {
   // 24hr stay doesn't silently collapse to 1 night on reschedule.
   useEffect(() => {
     if (!open || !booking) return;
-    setDate(minDateIso());
-    const initSlot = booking.bookingType === "24hr-pm" ? "24hr" : (booking.bookingType || "day");
+    // Guest: lead-time cutoff pushes earliest date to tomorrow.
+    // Staff: can reschedule into today (live board visibility).
+    setDate(staffMode ? todayIso() : minDateIso());
+    const initSlot = staffMode
+      ? (booking.bookingType || "day")
+      : (booking.bookingType === "24hr-pm" ? "24hr" : (booking.bookingType || "day"));
     setSlot(initSlot);
-    const initNights = initSlot === "24hr" ? Math.max(1, Number(booking.nights ?? 1)) : 1;
-    setNights(initNights);
+    const is24 = initSlot === "24hr" || initSlot === "24hr-pm";
+    setNights(is24 ? Math.max(1, Number(booking.nights ?? 1)) : 1);
     setTargetRoomId(booking.roomId ?? null);
     setError("");
-  }, [open, booking]);
+  }, [open, booking, staffMode]);
 
-  // Clamp nights back to 1 whenever the slot leaves 24hr — Day/Night
-  // bookings are single-window only and the backend rejects nights > 1
-  // on those types.
+  // Clamp nights back to 1 whenever the slot leaves 24hr/24hr-pm —
+  // Day/Night bookings are single-window only and the backend rejects
+  // nights > 1 on those types.
   useEffect(() => {
-    if (slot !== "24hr" && nights !== 1) setNights(1);
+    const is24 = slot === "24hr" || slot === "24hr-pm";
+    if (!is24 && nights !== 1) setNights(1);
   }, [slot, nights]);
 
   // Fetch rooms catalog once per open — rate / fixture data not in availability response.
@@ -155,7 +173,11 @@ export default function RescheduleModal({ open, booking, onClose, onSuccess }) {
   // what the guest paid (matches backend reschedule pricing).
   const displayRooms = useMemo(() => {
     return rooms
-      .filter(r => r.category !== "admission" && r.category !== "tent")
+      .filter(r => {
+        if (r.category === "admission") return false; // gate-only pseudo-row always excluded
+        if (!staffMode && r.category === "tent") return false; // guests don't self-book tents
+        return true;
+      })
       .map(r => {
         const rate   = rateForSlot(r, slot);
         const avail  = availabilityById.get(Number(r.id));
@@ -169,10 +191,14 @@ export default function RescheduleModal({ open, booking, onClose, onSuccess }) {
           available: Boolean(avail?.available),
           remaining: Number(avail?.remaining ?? 0),
           slotAllowed,
-          affordable: rate > 0 && subtotal - discount + amenityTotal <= paidAmount + 0.01,
+          // Staff mode: upgrades allowed (balance accrues). Guest mode:
+          // must fit within what they paid.
+          affordable: staffMode
+            ? rate > 0
+            : (rate > 0 && subtotal - discount + amenityTotal <= paidAmount + 0.01),
         };
       });
-  }, [rooms, slot, nights, availabilityById, paidAmount, discount, amenityTotal]);
+  }, [rooms, slot, nights, availabilityById, paidAmount, discount, amenityTotal, staffMode]);
 
   const targetRoom = displayRooms.find(r => Number(r.id) === Number(targetRoomId));
 
@@ -213,26 +239,35 @@ export default function RescheduleModal({ open, booking, onClose, onSuccess }) {
     if (!targetRoom.slotAllowed) return false;
     if (!targetRoom.available)   return false;
     if (!targetRoom.affordable)  return false;
-    if (delta > 0.01)            return false;
+    if (!staffMode && delta > 0.01) return false; // guests: no upgrade; staff: allowed
+    // In staff mode, slot matches must honour 24hr-pm as its own
+    // value; guest mode coalesces it to 24hr because the guest UI
+    // doesn't offer 24hr-pm.
+    const normalisedBookingSlot = staffMode
+      ? (booking?.bookingType || "day")
+      : (booking?.bookingType === "24hr-pm" ? "24hr" : (booking?.bookingType || "day"));
     const sameRoom   = Number(targetRoomId) === Number(booking?.roomId);
-    const sameSlot   = slot === (booking?.bookingType === "24hr-pm" ? "24hr" : booking?.bookingType);
+    const sameSlot   = slot === normalisedBookingSlot;
     const sameDate   = booking?.checkIn && date === String(booking.checkIn).slice(0, 10);
     const sameNights = Number(nights) === Math.max(1, Number(booking?.nights ?? 1));
     if (sameRoom && sameSlot && sameDate && sameNights) return false;
     return true;
-  }, [targetRoom, date, slot, nights, delta, targetRoomId, booking]);
+  }, [targetRoom, date, slot, nights, delta, targetRoomId, booking, staffMode]);
 
   async function handleConfirm() {
     if (!canSubmit || submitting || !booking) return;
     setSubmitting(true);
     setError("");
     try {
-      const res = await rescheduleBooking(booking.bookingId, {
+      const payload = {
         room_id:      Number(targetRoomId),
         date,
         booking_type: slot,
-        nights:       slot === "24hr" ? Math.max(1, Number(nights)) : 1,
-      });
+        nights:       (slot === "24hr" || slot === "24hr-pm") ? Math.max(1, Number(nights)) : 1,
+      };
+      const res = staffMode
+        ? await staffRescheduleBooking(booking.bookingId, payload)
+        : await rescheduleBooking(booking.bookingId, payload);
       onSuccess?.(res);
     } catch (e) {
       setError(e?.response?.data?.message || "Could not update your booking. Please try again.");
@@ -256,9 +291,13 @@ export default function RescheduleModal({ open, booking, onClose, onSuccess }) {
             <i className="fas fa-calendar-pen text-lg" aria-hidden="true"></i>
           </div>
           <div className="flex-1 min-w-0">
-            <h3 className="text-base font-bold text-slate-900">Change booking</h3>
+            <h3 className="text-base font-bold text-slate-900">
+              {staffMode ? "Reschedule booking" : "Change booking"}
+            </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Move your stay to a different date, slot, or room. Available up to 24 hours before check-in · One change allowed per booking.
+              {staffMode
+                ? "Move this booking to a different date, slot, or room. Upgrades create a balance the guest settles at check-in."
+                : "Move your stay to a different date, slot, or room. Available up to 24 hours before check-in · One change allowed per booking."}
             </p>
           </div>
           <button type="button" onClick={onClose} aria-label="Close"
@@ -273,16 +312,18 @@ export default function RescheduleModal({ open, booking, onClose, onSuccess }) {
           <p className="text-slate-900 font-medium">
             {currentRoomName} · {currentDate} · {currentSlot}
           </p>
-          <p className="text-slate-600 mt-0.5">You paid <span className="font-semibold">{fmtMoney(paidAmount)}</span>.</p>
+          <p className="text-slate-600 mt-0.5">
+            {staffMode ? "Guest paid" : "You paid"} <span className="font-semibold">{fmtMoney(paidAmount)}</span>.
+          </p>
         </div>
 
         {/* Target picker */}
-        <div className={`grid grid-cols-1 ${slot === "24hr" ? "md:grid-cols-3" : "md:grid-cols-2"} gap-3 mb-4`}>
+        <div className={`grid grid-cols-1 ${(slot === "24hr" || slot === "24hr-pm") ? "md:grid-cols-3" : "md:grid-cols-2"} gap-3 mb-4`}>
           <label className="block">
             <span className="text-xs font-semibold text-slate-700">New date</span>
             <input type="date"
               value={date}
-              min={minDateIso()}
+              min={staffMode ? todayIso() : minDateIso()}
               onChange={e => setDate(e.target.value)}
               className="mt-1 w-full border border-slate-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500" />
           </label>
@@ -290,12 +331,12 @@ export default function RescheduleModal({ open, booking, onClose, onSuccess }) {
             <span className="text-xs font-semibold text-slate-700">Slot</span>
             <select value={slot} onChange={e => setSlot(e.target.value)}
               className="mt-1 w-full border border-slate-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500">
-              {SLOT_OPTIONS.map(o => (
+              {(staffMode ? STAFF_SLOT_OPTIONS : GUEST_SLOT_OPTIONS).map(o => (
                 <option key={o.value} value={o.value}>{o.label} — {o.hours}</option>
               ))}
             </select>
           </label>
-          {slot === "24hr" && (
+          {(slot === "24hr" || slot === "24hr-pm") && (
             <label className="block">
               <span className="text-xs font-semibold text-slate-700 flex items-center justify-between">
                 <span>Check-out</span>
@@ -401,17 +442,28 @@ export default function RescheduleModal({ open, booking, onClose, onSuccess }) {
               </div>
             )}
             <div className="flex items-center justify-between gap-2 pt-2 mt-2 border-t border-slate-200">
-              <span className="text-slate-700 font-semibold">You already paid</span>
+              <span className="text-slate-700 font-semibold">{staffMode ? "Guest has paid" : "You already paid"}</span>
               <span className="font-bold text-slate-900">{fmtMoney(paidAmount)}</span>
             </div>
             <div className="flex items-center justify-between gap-2">
               <span className="text-slate-700 font-semibold">Balance</span>
-              <span className="font-bold text-emerald-700">₱0.00</span>
+              <span className={`font-bold ${delta > 0.01 ? "text-rose-700" : "text-emerald-700"}`}>
+                {fmtMoney(Math.max(0, newTotal - paidAmount))}
+              </span>
             </div>
             {delta < -0.01 && (
               <p className="mt-2 text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1.5">
                 <i className="fas fa-info-circle mr-1" aria-hidden="true"></i>
-                This change is cheaper by {fmtMoney(Math.abs(delta))}. The difference stays with the resort (no refund), consistent with our booking policy.
+                This change is cheaper by {fmtMoney(Math.abs(delta))}.
+                {staffMode
+                  ? " The difference stays with the resort — no refund."
+                  : " The difference stays with the resort (no refund), consistent with our booking policy."}
+              </p>
+            )}
+            {staffMode && delta > 0.01 && (
+              <p className="mt-2 text-[11px] text-rose-700 bg-rose-50 border border-rose-200 rounded px-2 py-1.5">
+                <i className="fas fa-triangle-exclamation mr-1" aria-hidden="true"></i>
+                Upgrade creates a <strong>{fmtMoney(delta)}</strong> balance. Guest settles this at check-in.
               </p>
             )}
             {droppedFixtureNames.length > 0 && (
@@ -437,7 +489,9 @@ export default function RescheduleModal({ open, booking, onClose, onSuccess }) {
           </button>
           <button type="button" onClick={handleConfirm} disabled={!canSubmit || submitting}
             className="px-4 py-1.5 text-xs font-semibold text-white bg-sky-600 hover:bg-sky-700 rounded-md disabled:opacity-50 disabled:cursor-not-allowed">
-            {submitting ? <><i className="fas fa-spinner fa-spin mr-1" />Updating…</> : "Confirm change"}
+            {submitting
+              ? <><i className="fas fa-spinner fa-spin mr-1" />Updating…</>
+              : (staffMode ? "Reschedule booking" : "Confirm change")}
           </button>
         </div>
       </div>
