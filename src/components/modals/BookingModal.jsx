@@ -425,6 +425,18 @@ export default function BookingModal({ open, onClose, selectedRoom, rooms, onBoo
     return Math.max(1, Math.min(30, ...vals));
   }, [maxNightsByRoom, allSelectedRoomIds, is24NightType]);
 
+  // Names of rooms whose max_nights == the cap. Surfaced in the amber
+  // notice so a guest with multiple rooms selected knows which one(s)
+  // to drop if they want a longer stay — without this they'd have to
+  // guess which room is the bottleneck.
+  const bottleneckRoomNames = useMemo(() => {
+    if (!is24NightType || maxNightsCap >= 30) return [];
+    return allSelectedRoomIds
+      .filter(rid => maxNightsByRoom[rid] === maxNightsCap)
+      .map(rid => rooms.find(r => String(r.id) === String(rid))?.name)
+      .filter(Boolean);
+  }, [allSelectedRoomIds, maxNightsByRoom, maxNightsCap, is24NightType, rooms]);
+
   // Shrink `nights` if a newly-selected room can't accommodate the
   // current count. Guest sees their check-out date collapse to the
   // latest valid day instead of 422'ing at submit.
@@ -1768,9 +1780,10 @@ export default function BookingModal({ open, onClose, selectedRoom, rooms, onBoo
                         {allSelectedRoomIds.length > 0 && maxNightsCap < 30 && (
                           <p className="mt-1.5 text-[11px] text-amber-800">
                             <i className="fas fa-info-circle mr-1" aria-hidden="true"></i>
-                            {maxNightsCap === 1
-                              ? 'Only 1 night available before the next booking on the selected room.'
-                              : `Up to ${maxNightsCap} nights available before the next booking on the selected room${allSelectedRoomIds.length > 1 ? 's' : ''}.`}
+                            {maxNightsCap === 1 ? 'Only 1 night' : `Up to ${maxNightsCap} nights`} available before the next booking
+                            {bottleneckRoomNames.length > 0 && allSelectedRoomIds.length > 1
+                              ? <> on <span className="font-semibold">{bottleneckRoomNames.join(', ')}</span>.</>
+                              : '.'}
                           </p>
                         )}
                       </label>

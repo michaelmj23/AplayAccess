@@ -499,6 +499,17 @@ export default function WalkIn({ embedded = false }) {
     return Math.max(1, Math.min(30, ...vals));
   }, [maxNightsByRoom, allWalkInRoomIds, is24hr]);
 
+  // Names of rooms at the cap — surfaced in the notice so staff can
+  // tell the guest "we can't go longer because {X}" instead of
+  // guessing which room to drop.
+  const walkinBottleneckRoomNames = useMemo(() => {
+    if (!is24hr || walkinMaxNightsCap >= 30) return [];
+    return allWalkInRoomIds
+      .filter(rid => maxNightsByRoom[rid] === walkinMaxNightsCap)
+      .map(rid => rooms.find(r => String(r.id) === String(rid))?.name)
+      .filter(Boolean);
+  }, [allWalkInRoomIds, maxNightsByRoom, walkinMaxNightsCap, is24hr, rooms]);
+
   useEffect(() => {
     if (!is24hr) return;
     if (Number(form.nights) > walkinMaxNightsCap) setField('nights', walkinMaxNightsCap);
@@ -1465,9 +1476,10 @@ export default function WalkIn({ embedded = false }) {
                             {allWalkInRoomIds.length > 0 && walkinMaxNightsCap < 30 && (
                               <p className="mt-1.5 text-[11px] text-amber-800">
                                 <i className="fas fa-info-circle mr-1" aria-hidden="true"></i>
-                                {walkinMaxNightsCap === 1
-                                  ? 'Only 1 night available before the next booking.'
-                                  : `Up to ${walkinMaxNightsCap} nights available before the next booking.`}
+                                {walkinMaxNightsCap === 1 ? 'Only 1 night' : `Up to ${walkinMaxNightsCap} nights`} available before the next booking
+                                {walkinBottleneckRoomNames.length > 0 && allWalkInRoomIds.length > 1
+                                  ? <> on <span className="font-semibold">{walkinBottleneckRoomNames.join(', ')}</span>.</>
+                                  : '.'}
                               </p>
                             )}
                           </label>
