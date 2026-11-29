@@ -373,12 +373,24 @@ export default function WalkIn({ embedded = false }) {
         // so two rooms sharing a name would otherwise collapse into one
         // availability slot and hide / mis-allow the wrong record.
         const map = {};
-        (r.data?.data ?? []).forEach(rm => { map[String(rm.id)] = rm.available; });
+        const unitsMap = {};
+        (r.data?.data ?? []).forEach(rm => {
+          map[String(rm.id)] = rm.available;
+          if (Number(rm.quantity ?? 1) > 1 && Array.isArray(rm.units)) {
+            unitsMap[String(rm.id)] = rm.units;
+          }
+        });
         setAvailability(map);
+        setUnitAvailByRoom(unitsMap);
       })
-      .catch(() => setAvailability(null))
+      .catch(() => { setAvailability(null); setUnitAvailByRoom({}); })
       .finally(() => setAvailChecking(false));
   }, [form.date, form.bookingType]);
+
+  // Per-unit availability keyed by room id. Populated alongside the
+  // main availability fetch above — same /api/availability call, so
+  // no extra round-trip for the sibling pickers.
+  const [unitAvailByRoom, setUnitAvailByRoom] = useState({});
 
 
   // Time-slot guard: disable booking types whose window already passed today
@@ -847,9 +859,12 @@ export default function WalkIn({ embedded = false }) {
         ];
         const siblingEntries = additionalRoomRows.flatMap(r => {
           const q = Math.max(1, Number(r.ar.qty ?? 1));
-          return Array.from({ length: q }).map(() => ({
+          // Explicit unit pick applies to the FIRST slot; the rest
+          // (qty > 1) omit assigned_unit so backend auto-picks.
+          return Array.from({ length: q }).map((_, i) => ({
             room_id: Number(r.ar.roomId),
             amenities: [],
+            ...(i === 0 && r.ar.assigned_unit != null ? { assigned_unit: Number(r.ar.assigned_unit) } : {}),
           }));
         });
         payload.rooms = [...primaryEntries, ...siblingEntries];
@@ -1808,6 +1823,45 @@ export default function WalkIn({ embedded = false }) {
                               </div>
                             </div>
                           )}
+                          {/* Per-sibling unit picker — multi-unit rooms
+                              only, and only shows when per-unit avail
+                              has loaded for this room. Explicit pick
+                              applies to the FIRST slot; qty > 1
+                              siblings beyond that auto-assign around
+                              it (same semantics as BookingModal). */}
+                          {row.room && Number(row.room.quantity ?? 1) > 1 && (unitAvailByRoom[String(ar.roomId)]?.length ?? 0) > 0 && (() => {
+                            const avail = unitAvailByRoom[String(ar.roomId)] ?? [];
+                            const picked = ar.assigned_unit ?? null;
+                            return (
+                              <div className="mt-2 rounded-md bg-indigo-50 border border-indigo-200 px-2.5 py-1.5">
+                                <p className="text-[10px] font-semibold text-indigo-900 mb-1">
+                                  <i className="fas fa-key mr-1" aria-hidden="true"></i>
+                                  Unit for {row.room.name}
+                                </p>
+                                <div className="flex flex-wrap gap-1">
+                                  <button type="button"
+                                    onClick={() => patchRoom({ assigned_unit: null })}
+                                    className={`text-[10px] px-1.5 py-0.5 rounded-full border transition-colors ${
+                                      picked === null
+                                        ? 'border-indigo-500 bg-white text-indigo-800 font-semibold'
+                                        : 'border-indigo-200 bg-white/70 text-indigo-700 hover:border-indigo-400'
+                                    }`}>Any</button>
+                                  {avail.map(u => (
+                                    <button key={u.index} type="button"
+                                      disabled={!u.available}
+                                      onClick={() => patchRoom({ assigned_unit: u.index })}
+                                      className={`text-[10px] px-1.5 py-0.5 rounded-full border transition-colors ${
+                                        picked === u.index
+                                          ? 'border-indigo-500 bg-white text-indigo-800 font-semibold'
+                                          : u.available
+                                            ? 'border-indigo-200 bg-white/70 text-indigo-700 hover:border-indigo-400'
+                                            : 'border-slate-200 bg-slate-50 text-slate-400 line-through cursor-not-allowed'
+                                      }`}>{u.label}</button>
+                                  ))}
+                                </div>
+                              </div>
+                            );
+                          })()}
                           {rate > 0 && (
                             <p className="mt-1 text-xs text-sky-700">
                               Subtotal: ₱{(rate * effN * (ar.qty ?? 1)).toLocaleString()}
