@@ -77,6 +77,30 @@ function todayStr() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
+// ISO (YYYY-MM-DD) arithmetic. Local time to match the native date
+// picker (which also treats values as local). Returns ISO when both
+// inputs are valid.
+function addDaysIso(iso, n) {
+  if (!iso) return "";
+  const [y, m, d] = iso.split("-").map(Number);
+  if (!y || !m || !d) return "";
+  const dt = new Date(y, m - 1, d);
+  dt.setDate(dt.getDate() + n);
+  const yy = dt.getFullYear();
+  const mm = String(dt.getMonth() + 1).padStart(2, "0");
+  const dd = String(dt.getDate()).padStart(2, "0");
+  return `${yy}-${mm}-${dd}`;
+}
+
+function diffDaysIso(startIso, endIso) {
+  if (!startIso || !endIso) return 0;
+  const [sy, sm, sd] = startIso.split("-").map(Number);
+  const [ey, em, ed] = endIso.split("-").map(Number);
+  const a = new Date(sy, sm - 1, sd);
+  const b = new Date(ey, em - 1, ed);
+  return Math.round((b - a) / 86400000);
+}
+
 export default function BookingModal({ open, onClose, selectedRoom, rooms, onBooked, guestMode: guestModeProp = false, resumeBooking = null }) {
   // Resume mode: user clicked a Pending booking from MyBookings / Dashboard.
   // We skip the room/date/guests picker entirely — the booking exists
@@ -1656,37 +1680,36 @@ export default function BookingModal({ open, onClose, selectedRoom, rooms, onBoo
                       )}
                     </div>
 
-                    {/* Multi-night stepper. Caps at 14 nights (backend validator
-                        matches). Buttons change state only; display is tabular
-                        so layout doesn't shift as the number grows. */}
-                    <div className="flex items-center justify-between rounded-xl border border-amber-200 bg-amber-50 px-3 py-2">
-                      <div className="text-xs text-amber-900">
-                        <i className="fas fa-moon mr-1.5" aria-hidden="true"></i>
-                        Number of nights
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setNights(n => Math.max(1, Number(n) - 1))}
-                          disabled={nights <= 1}
-                          className="w-7 h-7 rounded-lg bg-white border border-amber-300 text-amber-700 text-xs font-bold disabled:opacity-40 disabled:cursor-not-allowed hover:bg-amber-100"
-                          aria-label="Decrease nights"
-                        >
-                          <i className="fas fa-minus" aria-hidden="true"></i>
-                        </button>
-                        <span className="min-w-[2.5rem] text-center text-sm font-bold text-amber-900 tabular-nums">
-                          {nights} {nights === 1 ? "night" : "nights"}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setNights(n => Math.min(30, Number(n) + 1))}
-                          disabled={nights >= 30}
-                          className="w-7 h-7 rounded-lg bg-white border border-amber-300 text-amber-700 text-xs font-bold disabled:opacity-40 disabled:cursor-not-allowed hover:bg-amber-100"
-                          aria-label="Increase nights"
-                        >
-                          <i className="fas fa-plus" aria-hidden="true"></i>
-                        </button>
-                      </div>
+                    {/* Check-out date picker. Nights is derived from
+                        (checkout - visitDate) so this stays a single
+                        source of truth; `nights` state is the backing
+                        value elsewhere in the modal (pricing, payload).
+                        Min = next day, max = 30 nights out to match the
+                        backend validator. */}
+                    <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5">
+                      <label className="block">
+                        <div className="flex items-center justify-between text-xs text-amber-900 mb-1.5">
+                          <span>
+                            <i className="fas fa-moon mr-1.5" aria-hidden="true"></i>
+                            Check-out date
+                          </span>
+                          <span className="font-bold tabular-nums">
+                            {nights} {nights === 1 ? "night" : "nights"}
+                          </span>
+                        </div>
+                        <input
+                          type="date"
+                          value={addDaysIso(visitDate, nights)}
+                          min={addDaysIso(visitDate, 1)}
+                          max={addDaysIso(visitDate, 30)}
+                          onChange={e => {
+                            const n = diffDaysIso(visitDate, e.target.value);
+                            if (n >= 1 && n <= 30) setNights(n);
+                          }}
+                          className="w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm text-amber-900 focus:outline-none focus:ring-2 focus:ring-amber-400"
+                          aria-label="Check-out date"
+                        />
+                      </label>
                     </div>
                   </div>
                 )}

@@ -36,6 +36,28 @@ function minDateIso() {
   return d.toISOString().slice(0, 10);
 }
 
+// ISO (YYYY-MM-DD) local-date arithmetic. Mirrors BookingModal.
+function addDaysIso(iso, n) {
+  if (!iso) return "";
+  const [y, m, d] = iso.split("-").map(Number);
+  if (!y || !m || !d) return "";
+  const dt = new Date(y, m - 1, d);
+  dt.setDate(dt.getDate() + n);
+  const yy = dt.getFullYear();
+  const mm = String(dt.getMonth() + 1).padStart(2, "0");
+  const dd = String(dt.getDate()).padStart(2, "0");
+  return `${yy}-${mm}-${dd}`;
+}
+
+function diffDaysIso(startIso, endIso) {
+  if (!startIso || !endIso) return 0;
+  const [sy, sm, sd] = startIso.split("-").map(Number);
+  const [ey, em, ed] = endIso.split("-").map(Number);
+  const a = new Date(sy, sm - 1, sd);
+  const b = new Date(ey, em - 1, ed);
+  return Math.round((b - a) / 86400000);
+}
+
 function rateForSlot(room, slot) {
   if (!room) return 0;
   if (slot === "night") return Number(room.overnight_rate ?? 0);
@@ -275,10 +297,20 @@ export default function RescheduleModal({ open, booking, onClose, onSuccess }) {
           </label>
           {slot === "24hr" && (
             <label className="block">
-              <span className="text-xs font-semibold text-slate-700">Nights</span>
-              <input type="number" min="1" max="30"
-                value={nights}
-                onChange={e => setNights(Math.max(1, Math.min(30, Number(e.target.value) || 1)))}
+              <span className="text-xs font-semibold text-slate-700 flex items-center justify-between">
+                <span>Check-out</span>
+                <span className="font-bold tabular-nums text-slate-500">
+                  {nights} {nights === 1 ? "night" : "nights"}
+                </span>
+              </span>
+              <input type="date"
+                value={addDaysIso(date, nights)}
+                min={addDaysIso(date, 1)}
+                max={addDaysIso(date, 30)}
+                onChange={e => {
+                  const n = diffDaysIso(date, e.target.value);
+                  if (n >= 1 && n <= 30) setNights(n);
+                }}
                 className="mt-1 w-full border border-slate-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500" />
             </label>
           )}
