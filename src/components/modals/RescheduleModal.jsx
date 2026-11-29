@@ -1,0 +1,380 @@
+import { useEffect, useMemo, useState } from "react";
+import Modal from "./Modal";
+import { api } from "../../lib/api";
+import { getResortRooms } from "../../lib/resortApi";
+import { rescheduleBooking } from "../../lib/bookingApi";
+import { RESORT_ID } from "../../lib/config";
+import { fmtMoney } from "../../lib/format";
+
+/**
+ * Guest-initiated reschedule / room transfer modal. Opens from
+ * MyBookings on a Confirmed, paid-online booking. Backend policy
+ * (see Api\BookingController::reschedule):
+ *
+ *   - Confirmed status only
+ *   - >= 24h before check_in
+ *   - 1 change per booking
+ *   - Downgrade allowed, delta stays with resort (no refund)
+ *   - Upgrade blocked online — guest must message the resort
+ *
+ * The room picker shows every room filtered to those the guest can
+ * afford with what they already paid, with live availability for the
+ * chosen date + slot. Fixtures the new room doesn't support will be
+ * dropped on confirm; the preview card warns before the guest clicks.
+ */
+
+const SLOT_OPTIONS = [
+  { value: "day",   label: "Day",   hours: "7 AM – 5 PM" },
+  { value: "night", label: "Night", hours: "6 PM – 6 AM next day" },
+  { value: "24hr",  label: "24 Hours", hours: "7 AM – 6 AM next day" },
+];
+
+// min date = tomorrow (lead-time cutoff is 24h; backend enforces exact).
+function minDateIso() {
+  const d = new Date();
+  d.setDate(d.getDate() + 1);
+  return d.toISOString().slice(0, 10);
+}
+
+function rateForSlot(room, slot) {
+  if (!room) return 0;
+  if (slot === "night") return Number(room.overnight_rate ?? 0);
+  if (slot === "24hr")  return Number(room.rate_24hr ?? 0);
+  return Number(room.day_rate ?? 0);
+}
+
+export default function RescheduleModal({ open, booking, onClose, onSuccess }) {
+  const [rooms, setRooms]           = useState([]);
+  const [roomsLoading, setRoomsLoading] = useState(false);
+  const [availability, setAvailability] = useState([]);
+  const [availLoading, setAvailLoading] = useState(false);
+
+  const [date, setDate]             = useState("");
+  const [slot, setSlot]             = useState("day");
+  const [targetRoomId, setTargetRoomId] = useState(null);
+
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError]           = useState("");
+
+  // Initialise target to the booking's own room + slot + tomorrow when
+  // the modal opens, so the preview is meaningful from the first render.
+  useEffect(() => {
+    if (!open || !booking) return;
+    setDate(minDateIso());
+    setSlot(booking.bookingType === "24hr-pm" ? "24hr" : (booking.bookingType || "day"));
+    setTargetRoomId(booking.roomId ?? null);
+    setError("");
+  }, [open, booking]);
+
+  // Fetch rooms catalog once per open — rate / fixture data not in availability response.
+  useEffect(() => {
+    if (!open) return;
+    setRoomsLoading(true);
+    getResortRooms(RESORT_ID)
+      .then(data => setRooms((data ?? []).map(r => ({
+        id:                    r?.id ?? null,
+        name:                  r?.name ?? "Room",
+        image:                 r?.image ?? null,
+        day_rate:              Number(r?.day_rate ?? 0),
+        overnight_rate:        Number(r?.overnight_rate ?? 0),
+        rate_24hr:             Number(r?.rate_24hr ?? 0),
+        capacity_label:        r?.capacity_label ?? "",
+        quantity:              Number(r?.quantity ?? 1),
+        category:              r?.category ?? "",
+        allowed_booking_types: r?.allowed_booking_types ?? null,
+        attached_addons:       r?.attached_addons ?? [],
+      }))))
+      .catch(() => setError("Could not load rooms. Please try again."))
+      .finally(() => setRoomsLoading(false));
+  }, [open]);
+
+  // Fetch availability each time date or slot changes.
+  useEffect(() => {
+    if (!open || !date || !slot) return;
+    setAvailLoading(true);
+    const params = new URLSearchParams({ date, booking_type: slot });
+    api.get(`/api/availability?${params}`)
+      .then(res => setAvailability(res?.data?.data ?? []))
+      .catch(() => setAvailability([]))
+      .finally(() => setAvailLoading(false));
+  }, [open, date, slot]);
+
+  // How much the guest has already paid. This is our price ceiling —
+  // target room must cost less-than-or-equal when all deductions
+  // (promo discount) + additions (existing amenities) are applied.
+  const paidAmount    = Number(booking?.paidAmount ?? 0);
+  const discount      = Number(booking?.discount ?? 0);
+  const amenityTotal  = (booking?.amenities ?? []).reduce(
+    (sum, a) => sum + Number(a.total ?? 0), 0
+  );
+  const allowance     = Math.max(0, paidAmount + discount - amenityTotal); // max room rate affordable
+
+  const availabilityById = useMemo(() => {
+    const map = new Map();
+    for (const a of availability) map.set(Number(a.id), a);
+    return map;
+  }, [availability]);
+
+  // Filter rooms to those the guest can see as options.
+  const displayRooms = useMemo(() => {
+    return rooms
+      .filter(r => r.category !== "admission" && r.category !== "tent")
+      .map(r => {
+        const rate   = rateForSlot(r, slot);
+        const avail  = availabilityById.get(Number(r.id));
+        const allowed = r.allowed_booking_types;
+        const slotAllowed = !Array.isArray(allowed) || allowed.length === 0 || allowed.includes(slot);
+        return {
+          ...r,
+          rate,
+          available: Boolean(avail?.available),
+          remaining: Number(avail?.remaining ?? 0),
+          slotAllowed,
+          affordable: rate > 0 && rate - discount + amenityTotal <= paidAmount + 0.01,
+        };
+      });
+  }, [rooms, slot, availabilityById, paidAmount, discount, amenityTotal]);
+
+  const targetRoom = displayRooms.find(r => Number(r.id) === Number(targetRoomId));
+
+  // Preview math — same formula as backend.
+  const rawNewTotal = targetRoom
+    ? Math.max(0, rateForSlot(targetRoom, slot) - discount + amenityTotal)
+    : 0;
+  const newTotal    = Math.max(rawNewTotal, paidAmount);
+  const delta       = rawNewTotal - paidAmount; // signed: negative = downgrade (resort keeps), positive = would need upgrade
+
+  // Flag fixtures the new room doesn't support. Mirror the backend
+  // drop logic so the preview warns correctly.
+  const droppedFixtureNames = useMemo(() => {
+    if (!targetRoom || !booking) return [];
+    if (Number(targetRoom.id) === Number(booking.roomId)) return []; // same room, nothing dropped
+    const targetAddonIds = new Set((targetRoom.attached_addons ?? []).map(a => Number(a.id)));
+    const bookedFixtures = (booking.amenities ?? []).filter(a => {
+      // Fixture = attached_addon on the ORIGINAL room (we don't have
+      // that here directly, but any amenity with addonId that isn't
+      // in the shared-pool addons would be a fixture — approximate
+      // by: if the target room has it, we keep it; otherwise it's
+      // either shared-pool or a fixture. We only warn about those
+      // whose name contains "Videoke" or similar — safer to warn
+      // for anything not on the new room's attached list that we
+      // can't definitely classify as shared-pool).
+      // For now: warn if addon is not in target room's fixtures AND
+      // the name matches a known fixture pattern. Conservative.
+      const addonId = Number(a.addonId ?? a.id);
+      return !targetAddonIds.has(addonId) && /videoke|karaoke/i.test(a.name || '');
+    });
+    return bookedFixtures.map(a => a.name);
+  }, [targetRoom, booking]);
+
+  // Submit guards — wraps all the UI gates in one predicate.
+  const canSubmit = useMemo(() => {
+    if (!targetRoom) return false;
+    if (!date || !slot) return false;
+    if (!targetRoom.slotAllowed) return false;
+    if (!targetRoom.available)   return false;
+    if (!targetRoom.affordable)  return false;
+    if (delta > 0.01)            return false;
+    const sameRoom = Number(targetRoomId) === Number(booking?.roomId);
+    const sameSlot = slot === (booking?.bookingType === "24hr-pm" ? "24hr" : booking?.bookingType);
+    const sameDate = booking?.checkIn && date === String(booking.checkIn).slice(0, 10);
+    if (sameRoom && sameSlot && sameDate) return false;
+    return true;
+  }, [targetRoom, date, slot, delta, targetRoomId, booking]);
+
+  async function handleConfirm() {
+    if (!canSubmit || submitting || !booking) return;
+    setSubmitting(true);
+    setError("");
+    try {
+      const res = await rescheduleBooking(booking.bookingId, {
+        room_id:      Number(targetRoomId),
+        date,
+        booking_type: slot,
+      });
+      onSuccess?.(res);
+    } catch (e) {
+      setError(e?.response?.data?.message || "Could not update your booking. Please try again.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  if (!booking) return null;
+
+  const currentRoomName = booking.roomType || "—";
+  const currentDate     = booking.checkIn ? String(booking.checkIn).slice(0, 10) : "—";
+  const currentSlot     = booking.bookingType === "24hr-pm" ? "24hr" : (booking.bookingType || "—");
+
+  return (
+    <Modal open={open} onClose={onClose} maxWidth="max-w-2xl" label="Change booking">
+      <div className="p-5">
+        {/* Header */}
+        <div className="flex items-start gap-3 mb-4">
+          <div className="p-2.5 rounded-lg bg-sky-100 text-sky-600 shrink-0">
+            <i className="fas fa-calendar-pen text-lg" aria-hidden="true"></i>
+          </div>
+          <div className="flex-1 min-w-0">
+            <h3 className="text-base font-bold text-slate-900">Change booking</h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Move your stay to a different date, slot, or room. Available up to 24 hours before check-in · One change allowed per booking.
+            </p>
+          </div>
+          <button type="button" onClick={onClose} aria-label="Close"
+            className="w-9 h-9 inline-flex items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500">
+            <i className="fas fa-times" aria-hidden="true"></i>
+          </button>
+        </div>
+
+        {/* Current booking strip */}
+        <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 mb-4 text-xs">
+          <p className="text-slate-500 font-semibold uppercase tracking-wide text-[10px] mb-1">Current booking</p>
+          <p className="text-slate-900 font-medium">
+            {currentRoomName} · {currentDate} · {currentSlot}
+          </p>
+          <p className="text-slate-600 mt-0.5">You paid <span className="font-semibold">{fmtMoney(paidAmount)}</span>.</p>
+        </div>
+
+        {/* Target picker */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-4">
+          <label className="block">
+            <span className="text-xs font-semibold text-slate-700">New date</span>
+            <input type="date"
+              value={date}
+              min={minDateIso()}
+              onChange={e => setDate(e.target.value)}
+              className="mt-1 w-full border border-slate-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500" />
+          </label>
+          <label className="block">
+            <span className="text-xs font-semibold text-slate-700">Slot</span>
+            <select value={slot} onChange={e => setSlot(e.target.value)}
+              className="mt-1 w-full border border-slate-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500">
+              {SLOT_OPTIONS.map(o => (
+                <option key={o.value} value={o.value}>{o.label} — {o.hours}</option>
+              ))}
+            </select>
+          </label>
+        </div>
+
+        {/* Room list */}
+        <div className="mb-4">
+          <p className="text-xs font-semibold text-slate-700 mb-2">
+            Room
+            {availLoading && <span className="ml-2 text-slate-400 font-normal">· checking availability…</span>}
+          </p>
+          {roomsLoading ? (
+            <p className="text-xs text-slate-400 py-4">Loading rooms…</p>
+          ) : (
+            <ul className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+              {displayRooms.map(r => {
+                const isCurrent = Number(r.id) === Number(booking.roomId);
+                const isPicked  = Number(r.id) === Number(targetRoomId);
+                const disabled  = !r.available || !r.slotAllowed || !r.affordable;
+                let reason = "";
+                if (!r.slotAllowed)       reason = `not offered for ${slot}`;
+                else if (!r.available)    reason = "fully booked";
+                else if (!r.affordable)   reason = `over your paid amount`;
+                return (
+                  <li key={r.id}>
+                    <button type="button"
+                      onClick={() => !disabled && setTargetRoomId(r.id)}
+                      disabled={disabled}
+                      className={`
+                        w-full text-left px-3 py-2 rounded-md border transition-colors
+                        ${isPicked ? "border-sky-500 bg-sky-50 ring-2 ring-sky-200" : "border-slate-200 bg-white"}
+                        ${disabled ? "opacity-50 cursor-not-allowed" : "hover:border-sky-400 hover:bg-sky-50"}
+                      `}>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium text-slate-900 truncate">
+                            {r.name}
+                            {isCurrent && <span className="ml-1.5 text-[10px] text-slate-500 font-normal">(current room)</span>}
+                          </p>
+                          <p className="text-[11px] text-slate-500">
+                            {r.capacity_label || ""}
+                            {reason && <span className="ml-1 text-rose-600">· {reason}</span>}
+                          </p>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <p className="text-sm font-semibold text-slate-900">{fmtMoney(r.rate)}</p>
+                          <p className="text-[10px] text-slate-400">per {slot}</p>
+                        </div>
+                      </div>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+
+        {/* Preview */}
+        {targetRoom && (
+          <div className="rounded-lg border border-slate-200 bg-white p-3 mb-3 text-xs">
+            <p className="text-slate-500 font-semibold uppercase tracking-wide text-[10px] mb-2">Preview</p>
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <span className="text-slate-600">New stay</span>
+              <span className="font-medium text-slate-900">
+                {targetRoom.name} · {date} · {slot}
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <span className="text-slate-600">New room rate</span>
+              <span className="font-medium text-slate-900">{fmtMoney(rateForSlot(targetRoom, slot))}</span>
+            </div>
+            {amenityTotal > 0 && (
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <span className="text-slate-600">Add-ons (kept)</span>
+                <span className="font-medium text-slate-900">{fmtMoney(amenityTotal)}</span>
+              </div>
+            )}
+            {discount > 0 && (
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <span className="text-slate-600">Promo discount</span>
+                <span className="font-medium text-emerald-700">−{fmtMoney(discount)}</span>
+              </div>
+            )}
+            <div className="flex items-center justify-between gap-2 pt-2 mt-2 border-t border-slate-200">
+              <span className="text-slate-700 font-semibold">You already paid</span>
+              <span className="font-bold text-slate-900">{fmtMoney(paidAmount)}</span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-slate-700 font-semibold">Balance</span>
+              <span className="font-bold text-emerald-700">₱0.00</span>
+            </div>
+            {delta < -0.01 && (
+              <p className="mt-2 text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1.5">
+                <i className="fas fa-info-circle mr-1" aria-hidden="true"></i>
+                This change is cheaper by {fmtMoney(Math.abs(delta))}. The difference stays with the resort (no refund), consistent with our booking policy.
+              </p>
+            )}
+            {droppedFixtureNames.length > 0 && (
+              <p className="mt-2 text-[11px] text-rose-700 bg-rose-50 border border-rose-200 rounded px-2 py-1.5">
+                <i className="fas fa-triangle-exclamation mr-1" aria-hidden="true"></i>
+                The new room doesn't include: {droppedFixtureNames.join(", ")}. These will be removed from your booking.
+              </p>
+            )}
+          </div>
+        )}
+
+        {error && (
+          <div className="mb-3 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+            {error}
+          </div>
+        )}
+
+        {/* Actions */}
+        <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+          <button type="button" onClick={onClose} disabled={submitting}
+            className="px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 rounded-md disabled:opacity-50">
+            Cancel
+          </button>
+          <button type="button" onClick={handleConfirm} disabled={!canSubmit || submitting}
+            className="px-4 py-1.5 text-xs font-semibold text-white bg-sky-600 hover:bg-sky-700 rounded-md disabled:opacity-50 disabled:cursor-not-allowed">
+            {submitting ? <><i className="fas fa-spinner fa-spin mr-1" />Updating…</> : "Confirm change"}
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
+}

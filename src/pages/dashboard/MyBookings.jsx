@@ -6,9 +6,26 @@ import { submitReview } from "../../lib/reviewApi.js";
 import { api } from "../../lib/api.js";
 import Modal from "../../components/modals/Modal.jsx";
 import BookingModal from "../../components/modals/BookingModal.jsx";
+import RescheduleModal from "../../components/modals/RescheduleModal.jsx";
 import Toast, { useToast } from "../../components/ui/Toast";
 import { Helmet } from "react-helmet-async";
 import { fmtDateTime } from "../../lib/format";
+
+// UI gate for the Change button. Mirrors the backend policy in
+// Api\BookingController::reschedule so a visible button always has
+// a chance of succeeding. Must be visible → backend validates →
+// backend may still 422 (e.g. target room fully booked for new slot).
+function canReschedule(b) {
+  if (!b || b.status !== "Confirmed") return false;
+  if (Number(b.paidAmount ?? 0) <= 0) return false;
+  if (Number(b.rescheduleCount ?? 0) >= 1) return false;
+  if (!b.checkIn) return false;
+  const ci = new Date(String(b.checkIn).replace(" ", "T"));
+  if (Number.isNaN(ci.getTime())) return false;
+  const cutoff = new Date();
+  cutoff.setHours(cutoff.getHours() + 24);
+  return ci > cutoff;
+}
 
 // Map a MyBookings row (list shape) to the resumeBooking prop shape
 // that BookingModal expects. Centralised so row-click + action button
@@ -319,6 +336,7 @@ export default function MyBookings() {
   const [filter, setFilter]         = useState("all");
   const [reviewing, setReviewing]   = useState(null);
   const [cancelling, setCancelling] = useState(null);
+  const [rescheduling, setRescheduling] = useState(null);
   const [selected, setSelected]     = useState(null);
   // Resume-payment flow — set when the user clicks a Pending row or
   // the Continue Payment action button. Feeds BookingModal's
@@ -646,6 +664,17 @@ export default function MyBookings() {
                         <button onClick={() => setCancelling(b)}
                           className="text-xs bg-rose-100 text-rose-700 px-2 py-1 rounded-lg hover:bg-rose-200">Cancel</button>
                       )}
+                      {/* Self-reschedule / room transfer — Confirmed only,
+                          paid online, >24h lead time, 1 change max. Backend
+                          enforces all of these; button visibility mirrors
+                          so staff don't field "the button did nothing"
+                          tickets. */}
+                      {canReschedule(b) && (
+                        <button onClick={() => setRescheduling(b)}
+                          className="text-xs bg-sky-100 text-sky-700 px-2 py-1 rounded-lg hover:bg-sky-200">
+                          <i className="fas fa-calendar-pen mr-1" />Change
+                        </button>
+                      )}
                       {b.status === "Completed" && !b.hasReview && (
                         <button onClick={() => setReviewing(b)}
                           className="text-xs bg-amber-100 text-amber-700 px-2 py-1 rounded-lg hover:bg-amber-200">
@@ -797,6 +826,11 @@ export default function MyBookings() {
                   {(b.status === "Pending" || b.status === "Confirmed") && (
                     <button onClick={() => setCancelling(b)} className="text-xs bg-rose-100 text-rose-700 px-2 py-1 rounded-lg">Cancel</button>
                   )}
+                  {canReschedule(b) && (
+                    <button onClick={() => setRescheduling(b)} className="text-xs bg-sky-100 text-sky-700 px-2 py-1 rounded-lg">
+                      <i className="fas fa-calendar-pen mr-1" />Change
+                    </button>
+                  )}
                   {b.status === "Completed" && !b.hasReview && (
                     <button onClick={() => setReviewing(b)} className="text-xs bg-amber-100 text-amber-700 px-2 py-1 rounded-lg">
                       <i className="fas fa-star mr-1" />Review
@@ -840,6 +874,17 @@ export default function MyBookings() {
             onClose={() => setCancelling(null)} onConfirmed={handleCancelConfirmed} />
         )}
       </Modal>
+
+      {/* ── Reschedule modal ── */}
+      <RescheduleModal
+        open={!!rescheduling}
+        booking={rescheduling}
+        onClose={() => setRescheduling(null)}
+        onSuccess={() => {
+          setRescheduling(null);
+          showToast("Booking updated. We've emailed you an updated confirmation.", "success");
+          load();
+        }} />
 
       {/* ── Review modal (shared Modal) ── */}
       <Modal open={!!reviewing} onClose={() => setReviewing(null)} maxWidth="max-w-md" label="Write a review">
@@ -949,6 +994,12 @@ export default function MyBookings() {
               {(selected.status === "Pending" || selected.status === "Confirmed") && (
                 <button onClick={() => { setSelected(null); setCancelling(selected); }}
                   className="px-4 py-2 bg-rose-100 text-rose-700 rounded-xl text-sm hover:bg-rose-200">Cancel Booking</button>
+              )}
+              {canReschedule(selected) && (
+                <button onClick={() => { setSelected(null); setRescheduling(selected); }}
+                  className="px-4 py-2 bg-sky-100 text-sky-700 rounded-xl text-sm hover:bg-sky-200">
+                  <i className="fas fa-calendar-pen mr-1" />Change Booking
+                </button>
               )}
               {selected.status === "Completed" && !selected.hasReview && (
                 <button onClick={() => { setSelected(null); setReviewing(selected); }}

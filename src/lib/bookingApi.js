@@ -43,6 +43,16 @@ export async function cancelBooking(bookingId) {
   return res.data;
 }
 
+// PATCH /api/bookings/{id}/reschedule — guest-initiated date/room change
+// for a Confirmed booking. Payload: { room_id, date (YYYY-MM-DD),
+// booking_type ('day'|'night'|'24hr') }. Returns { message, data,
+// droppedFixtures: [] } on 200; backend returns 422 with { message }
+// for every policy violation (lead time, upgrade attempt, overlap).
+export async function rescheduleBooking(bookingId, payload) {
+  const res = await api.patch(`/api/bookings/${bookingId}/reschedule`, payload);
+  return res.data;
+}
+
 // POST /api/guest-cancel-booking/{guest_token} — cancel a guest booking (no auth)
 export async function cancelGuestBooking(guestToken) {
   const res = await api.post(`/api/guest-cancel-booking/${guestToken}`);
