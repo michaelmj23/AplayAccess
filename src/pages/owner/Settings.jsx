@@ -63,6 +63,29 @@ const PRICING_FIELDS = [
     suffix:      "%",
     step:        1,
   },
+  // Late-checkout policy. Applied when a guest's stay crosses the
+  // scheduled check_out time. Grace is the free overrun window;
+  // once a guest is past it, the hourly rate is charged per started
+  // hour (ceil). Set the hourly rate to 0 to turn the fee off
+  // without changing code.
+  {
+    key:         "late_checkout_grace_minutes",
+    label:       "Late Checkout Grace",
+    description: "Minutes past the scheduled checkout time before the late fee starts to accrue. 0 = any second past checkout is billable.",
+    icon:        "fa-hourglass-half",
+    prefix:      "",
+    suffix:      "min",
+    step:        1,
+  },
+  {
+    key:         "late_checkout_fee_per_hour",
+    label:       "Late Checkout Fee",
+    description: "Peso amount per started hour past the grace window, rounded up. Set to 0 to disable the fee entirely.",
+    icon:        "fa-clock",
+    prefix:      "₱",
+    suffix:      "/ hour",
+    step:        1,
+  },
 ];
 
 export default function OwnerSettings() {

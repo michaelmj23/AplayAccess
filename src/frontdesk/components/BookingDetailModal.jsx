@@ -1154,7 +1154,8 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
               const { amount: entranceAmount } = entranceFeeForBooking(booking, entranceRates);
               const extensions = Number(booking.extensionsTotal ?? 0);
               const damages    = Number(booking.damagesTotal ?? 0);
-              const grand = Number(booking.total ?? 0) + entranceAmount + extensions + damages;
+              const lateFee    = Number(booking.lateFee ?? 0);
+              const grand = Number(booking.total ?? 0) + entranceAmount + extensions + damages + lateFee;
               const paid = Number(booking.paidAmount ?? booking.reservationFee ?? 0);
               const balance = Math.max(0, grand - paid);
               const groupGrand = (Number(booking.groupSize ?? 1) > 1 && Array.isArray(booking.groupSiblings))
@@ -1191,6 +1192,15 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
                           Damages
                         </span>
                         <span className="font-medium tabular-nums text-rose-700">+{fmtMoney(damages)}</span>
+                      </div>
+                    )}
+                    {lateFee > 0 && (
+                      <div className="flex justify-between">
+                        <span className="text-slate-600 flex items-center gap-1">
+                          <i className="fas fa-clock text-orange-500 text-[10px]"></i>
+                          Late checkout fee
+                        </span>
+                        <span className="font-medium tabular-nums text-orange-700">+{fmtMoney(lateFee)}</span>
                       </div>
                     )}
                     <div className="flex justify-between border-t border-slate-200 pt-1.5 mt-1">

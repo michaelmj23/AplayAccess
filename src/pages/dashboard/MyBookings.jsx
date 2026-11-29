@@ -645,7 +645,8 @@ export default function MyBookings() {
                       const entrance    = effectiveEntrance(b);
                       const entranceFinal = entranceIsFinal(b);
                       const dmg          = Number(b.damagesTotal ?? 0);
-                      const grandTotal  = Number(b.total ?? 0) + entrance + dmg;
+                      const lateFee      = Number(b.lateFee ?? 0);
+                      const grandTotal  = Number(b.total ?? 0) + entrance + dmg + lateFee;
                       const outstanding = Math.max(0, grandTotal - Number(b.paidAmount ?? 0));
                       return (
                         <>
@@ -848,7 +849,8 @@ export default function MyBookings() {
                     const entrance      = effectiveEntrance(b);
                     const entranceFinal = entranceIsFinal(b);
                     const dmg          = Number(b.damagesTotal ?? 0);
-                    const grandTotal    = Number(b.total ?? 0) + entrance + dmg;
+                    const lateFee      = Number(b.lateFee ?? 0);
+                    const grandTotal    = Number(b.total ?? 0) + entrance + dmg + lateFee;
                     const outstanding   = Math.max(0, grandTotal - Number(b.paidAmount ?? 0));
                     return (
                       <>
@@ -992,7 +994,8 @@ export default function MyBookings() {
                 const entrance      = effectiveEntrance(selected);
                 const entranceFinal = entranceIsFinal(selected);
                 const damages       = Number(selected.damagesTotal ?? 0);
-                const grandTotal    = Number(selected.total ?? 0) + entrance + damages;
+                const lateFee       = Number(selected.lateFee ?? 0);
+                const grandTotal    = Number(selected.total ?? 0) + entrance + damages + lateFee;
                 const paid          = Number(selected.paidAmount ?? 0);
                 const outstanding   = Math.max(0, grandTotal - paid);
                 const rows = [
@@ -1016,6 +1019,9 @@ export default function MyBookings() {
                 }
                 if (damages > 0) {
                   rows.push(["Damage Charges", `₱${damages.toLocaleString()}`]);
+                }
+                if (lateFee > 0) {
+                  rows.push(["Late Checkout Fee", `₱${lateFee.toLocaleString()}`]);
                 }
                 rows.push(["Grand Total", `₱${grandTotal.toLocaleString()}`]);
                 // Only show "Reservation Fee Paid" when money actually cleared
