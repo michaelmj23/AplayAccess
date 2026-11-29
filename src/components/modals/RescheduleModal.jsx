@@ -176,6 +176,39 @@ export default function RescheduleModal({
       .finally(() => setAvailLoading(false));
   }, [open, date, slot]);
 
+  // Max-nights cap for the picked target room. Only meaningful for
+  // 24hr/24hr-pm; single-slot types always cap at 1. except_booking_id
+  // keeps the booking from self-colliding on nights-only changes.
+  const [maxNightsForTarget, setMaxNightsForTarget] = useState(30);
+  const is24Slot = slot === "24hr" || slot === "24hr-pm";
+  useEffect(() => {
+    if (!open || !date || !is24Slot || !targetRoomId) {
+      setMaxNightsForTarget(30);
+      return;
+    }
+    let cancelled = false;
+    api.get(`/api/availability/max-nights`, {
+      params: {
+        room_id:           targetRoomId,
+        date,
+        booking_type:      slot,
+        except_booking_id: booking?.bookingId,
+      },
+    })
+      .then(res => {
+        if (cancelled) return;
+        setMaxNightsForTarget(Math.max(1, Math.min(30, Number(res?.data?.data?.max_nights ?? 30))));
+      })
+      .catch(() => { if (!cancelled) setMaxNightsForTarget(30); });
+    return () => { cancelled = true; };
+  }, [open, date, slot, targetRoomId, booking?.bookingId, is24Slot]);
+
+  // Shrink nights if target room can't accommodate the current count.
+  useEffect(() => {
+    if (!is24Slot) return;
+    if (nights > maxNightsForTarget) setNights(maxNightsForTarget);
+  }, [maxNightsForTarget, is24Slot, nights]);
+
   // How much the guest has already paid. This is our price ceiling —
   // target room must cost less-than-or-equal when all deductions
   // (promo discount) + additions (existing amenities) are applied.
@@ -385,12 +418,20 @@ export default function RescheduleModal({
               <input type="date"
                 value={addDaysIso(date, nights)}
                 min={addDaysIso(date, 1)}
-                max={addDaysIso(date, 30)}
+                max={addDaysIso(date, maxNightsForTarget)}
                 onChange={e => {
                   const n = diffDaysIso(date, e.target.value);
-                  if (n >= 1 && n <= 30) setNights(n);
+                  if (n >= 1 && n <= maxNightsForTarget) setNights(n);
                 }}
                 className="mt-1 w-full border border-slate-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500" />
+              {targetRoomId && maxNightsForTarget < 30 && (
+                <p className="mt-1 text-[11px] text-amber-700">
+                  <i className="fas fa-info-circle mr-1" aria-hidden="true"></i>
+                  {maxNightsForTarget === 1
+                    ? 'Only 1 night free before the next booking on this room.'
+                    : `Up to ${maxNightsForTarget} nights free before the next booking.`}
+                </p>
+              )}
             </label>
           )}
         </div>

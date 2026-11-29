@@ -377,6 +377,62 @@ export default function BookingModal({ open, onClose, selectedRoom, rooms, onBoo
     return () => { clearTimeout(timer); };
   }, [visitDate, bookingType]);
 
+  // Cap `nights` dynamically to the MIN across every selected room's
+  // multi-night availability on this date. Keyed by roomId, the value
+  // is 1-30 (30 is the hard backend cap). Null when no fetch has run.
+  // Guests can't pick a check-out date that would overlap another
+  // booking because the picker's `max` attribute uses this cap.
+  const [maxNightsByRoom, setMaxNightsByRoom] = useState({});
+  const is24NightType = bookingType === '24hr' || bookingType === '24hr-pm';
+  const allSelectedRoomIds = useMemo(() => {
+    const ids = new Set();
+    if (roomId) ids.add(String(roomId));
+    for (const ar of additionalRooms) {
+      if (ar?.roomId) ids.add(String(ar.roomId));
+    }
+    return Array.from(ids);
+  }, [roomId, additionalRooms]);
+
+  useEffect(() => {
+    if (!visitDate || !is24NightType || allSelectedRoomIds.length === 0) {
+      setMaxNightsByRoom({});
+      return;
+    }
+    let cancelled = false;
+    Promise.all(
+      allSelectedRoomIds.map(rid =>
+        api.get(`/api/availability/max-nights`, {
+          params: { room_id: rid, date: visitDate, booking_type: bookingType },
+        })
+          .then(r => [rid, Number(r?.data?.data?.max_nights ?? 30)])
+          .catch(() => [rid, 30]) // on error, don't block the user
+      )
+    ).then(entries => {
+      if (cancelled) return;
+      const next = {};
+      for (const [rid, n] of entries) next[rid] = n;
+      setMaxNightsByRoom(next);
+    });
+    return () => { cancelled = true; };
+  }, [visitDate, bookingType, is24NightType, allSelectedRoomIds.join('|')]);
+
+  // Minimum across all selected rooms is the effective cap for the
+  // check-out picker. Fall back to 30 when nothing has loaded yet.
+  const maxNightsCap = useMemo(() => {
+    if (!is24NightType) return 30;
+    const vals = allSelectedRoomIds.map(rid => maxNightsByRoom[rid]).filter(n => Number.isFinite(n));
+    if (vals.length === 0) return 30;
+    return Math.max(1, Math.min(30, ...vals));
+  }, [maxNightsByRoom, allSelectedRoomIds, is24NightType]);
+
+  // Shrink `nights` if a newly-selected room can't accommodate the
+  // current count. Guest sees their check-out date collapse to the
+  // latest valid day instead of 422'ing at submit.
+  useEffect(() => {
+    if (!is24NightType) return;
+    if (nights > maxNightsCap) setNights(maxNightsCap);
+  }, [maxNightsCap, is24NightType, nights]);
+
   // Scroll modal to top whenever an error appears so it's always visible
   useEffect(() => {
     if (error && modalRef.current) {
@@ -1701,14 +1757,22 @@ export default function BookingModal({ open, onClose, selectedRoom, rooms, onBoo
                           type="date"
                           value={addDaysIso(visitDate, nights)}
                           min={addDaysIso(visitDate, 1)}
-                          max={addDaysIso(visitDate, 30)}
+                          max={addDaysIso(visitDate, maxNightsCap)}
                           onChange={e => {
                             const n = diffDaysIso(visitDate, e.target.value);
-                            if (n >= 1 && n <= 30) setNights(n);
+                            if (n >= 1 && n <= maxNightsCap) setNights(n);
                           }}
                           className="w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm text-amber-900 focus:outline-none focus:ring-2 focus:ring-amber-400"
                           aria-label="Check-out date"
                         />
+                        {allSelectedRoomIds.length > 0 && maxNightsCap < 30 && (
+                          <p className="mt-1.5 text-[11px] text-amber-800">
+                            <i className="fas fa-info-circle mr-1" aria-hidden="true"></i>
+                            {maxNightsCap === 1
+                              ? 'Only 1 night available before the next booking on the selected room.'
+                              : `Up to ${maxNightsCap} nights available before the next booking on the selected room${allSelectedRoomIds.length > 1 ? 's' : ''}.`}
+                          </p>
+                        )}
                       </label>
                     </div>
                   </div>

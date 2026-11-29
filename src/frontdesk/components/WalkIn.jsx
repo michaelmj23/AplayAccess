@@ -453,6 +453,59 @@ export default function WalkIn({ embedded = false }) {
   const is24hr        = form.bookingType === '24hr' || form.bookingType === '24hr-pm';
   const is24hrPm      = form.bookingType === '24hr-pm';
   const baseRate      = form.bookingType === 'night' ? nightRate : is24hr ? rate24 : dayRate;
+
+  // Multi-night check-out picker cap. For every selected room (primary
+  // + any additionalRooms) fetch max_nights via /api/availability/
+  // max-nights; cap the picker's `max` attribute and shrink
+  // form.nights if it exceeds. Mirrors BookingModal.
+  const [maxNightsByRoom, setMaxNightsByRoom] = useState({});
+  const allWalkInRoomIds = useMemo(() => {
+    const ids = new Set();
+    if (form.roomId) ids.add(String(form.roomId));
+    for (const ar of (form.additionalRooms || [])) {
+      if (ar?.roomId) ids.add(String(ar.roomId));
+    }
+    return Array.from(ids);
+  }, [form.roomId, form.additionalRooms]);
+
+  useEffect(() => {
+    if (!form.date || !is24hr || allWalkInRoomIds.length === 0) {
+      setMaxNightsByRoom({});
+      return;
+    }
+    let cancelled = false;
+    Promise.all(
+      allWalkInRoomIds.map(rid =>
+        api.get(`/api/availability/max-nights`, {
+          params: { room_id: rid, date: form.date, booking_type: form.bookingType },
+        })
+          .then(r => [rid, Number(r?.data?.data?.max_nights ?? 30)])
+          .catch(() => [rid, 30])
+      )
+    ).then(entries => {
+      if (cancelled) return;
+      const next = {};
+      for (const [rid, n] of entries) next[rid] = n;
+      setMaxNightsByRoom(next);
+    });
+    return () => { cancelled = true; };
+    // allWalkInRoomIds is a Set dumped to array; stringify for dep stability.
+  }, [form.date, form.bookingType, is24hr, allWalkInRoomIds.join('|')]);
+
+  const walkinMaxNightsCap = useMemo(() => {
+    if (!is24hr) return 30;
+    const vals = allWalkInRoomIds.map(rid => maxNightsByRoom[rid]).filter(n => Number.isFinite(n));
+    if (vals.length === 0) return 30;
+    return Math.max(1, Math.min(30, ...vals));
+  }, [maxNightsByRoom, allWalkInRoomIds, is24hr]);
+
+  useEffect(() => {
+    if (!is24hr) return;
+    if (Number(form.nights) > walkinMaxNightsCap) setField('nights', walkinMaxNightsCap);
+    // setField identity isn't stable; omit to avoid lint churn — behavior
+    // only depends on the cap + current nights which ARE listed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [walkinMaxNightsCap, is24hr, form.nights]);
   // Multi-night 24hr: per-night rate rolls up for pricing previews.
   // room_rate on the booking row stays per-night; `nights` is sent
   // separately and the backend recomputes.
@@ -1401,14 +1454,22 @@ export default function WalkIn({ embedded = false }) {
                               type="date"
                               value={addDaysIso(form.date, form.nights)}
                               min={addDaysIso(form.date, 1)}
-                              max={addDaysIso(form.date, 30)}
+                              max={addDaysIso(form.date, walkinMaxNightsCap)}
                               onChange={(e) => {
                                 const n = diffDaysIso(form.date, e.target.value);
-                                if (n >= 1 && n <= 30) setField('nights', n);
+                                if (n >= 1 && n <= walkinMaxNightsCap) setField('nights', n);
                               }}
                               className="w-full rounded-md border border-amber-300 bg-white px-3 py-2 text-sm text-amber-900 focus:outline-none focus:ring-2 focus:ring-amber-400"
                               aria-label="Check-out date"
                             />
+                            {allWalkInRoomIds.length > 0 && walkinMaxNightsCap < 30 && (
+                              <p className="mt-1.5 text-[11px] text-amber-800">
+                                <i className="fas fa-info-circle mr-1" aria-hidden="true"></i>
+                                {walkinMaxNightsCap === 1
+                                  ? 'Only 1 night available before the next booking.'
+                                  : `Up to ${walkinMaxNightsCap} nights available before the next booking.`}
+                              </p>
+                            )}
                           </label>
                         </div>
                       </div>
