@@ -1001,6 +1001,26 @@ export default function AdminRooms() {
                           <p className="text-xs text-slate-500 mt-0.5">
                             {room.capacity} pax · qty {room.quantity ?? 1}
                           </p>
+                          {/* Unit labels chip row — only for multi-unit
+                              rooms with labels configured. Lets the
+                              owner scan which cottages each room row
+                              covers without opening the edit modal. */}
+                          {Number(room.quantity ?? 1) > 1 && Array.isArray(room.unit_labels) && room.unit_labels.some(l => l && String(l).trim()) && (
+                            <div className="mt-1 flex flex-wrap gap-1">
+                              {room.unit_labels.slice(0, Number(room.quantity ?? 1)).map((lbl, i) => {
+                                const t = String(lbl ?? '').trim();
+                                return (
+                                  <span key={i}
+                                    className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border ${
+                                      t ? 'border-indigo-200 bg-indigo-50 text-indigo-700'
+                                        : 'border-slate-200 bg-slate-50 text-slate-400'
+                                    }`}>
+                                    {t || `Unit ${i + 1}`}
+                                  </span>
+                                );
+                              })}
+                            </div>
+                          )}
                         </div>
                         <div className="shrink-0">
                           <AvailBadge status={avail} />
