@@ -565,8 +565,17 @@ export default function MyBookings() {
   // chance to flush — React's unmount cleanup runs on route change
   // but NOT on tab close, so we need both paths.
   useEffect(() => {
-    const flush = () => {
+    const flush = (ev) => {
       if (pendingCancelsRef.current.size === 0) return;
+      // pagehide fires on iOS/Safari every time the user switches
+      // tabs or apps — not just on real teardown. When the page is
+      // merely being frozen into the back-forward cache, event.persisted
+      // is true, which means the page is coming back shortly. Flushing
+      // then kills the Undo opportunity and leaves a phantom Undo
+      // button in the toast (ref empty → click is a no-op). Only
+      // flush on genuine termination.
+      if (ev && ev.type === 'pagehide' && ev.persisted) return;
+
       const match = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/);
       const xsrf  = match ? decodeURIComponent(match[1]) : '';
       const base  = api.defaults.baseURL || '';
@@ -593,6 +602,29 @@ export default function MyBookings() {
       window.removeEventListener('pagehide',     flush);
     };
   }, []);
+
+  // Review edit window ticker. canEditReview is a pure time check
+  // against review.createdAt; without a periodic re-render React
+  // never recomputes it after the initial paint, so a guest who
+  // leaves this page open past the 5-minute window still sees
+  // "Edit review" (clicking then 422s with a readable message, but
+  // the UI is misleading). Tick every 30s while at least one row
+  // has a review inside (or close to) the window, otherwise stay
+  // idle so we don't burn cycles indefinitely.
+  const [, forceTick] = useState(0);
+  useEffect(() => {
+    const hasActiveWindow = items.some(b => {
+      const r = b?.review;
+      if (!r?.createdAt) return false;
+      const ageMs = Date.now() - new Date(r.createdAt).getTime();
+      // 6 minutes covers the 5-minute window plus a buffer so the
+      // last tick lands after the window closes and flips the UI.
+      return ageMs >= 0 && ageMs < 6 * 60 * 1000;
+    });
+    if (!hasActiveWindow) return;
+    const id = setInterval(() => forceTick(t => t + 1), 30 * 1000);
+    return () => clearInterval(id);
+  }, [items]);
 
   async function handleDownloadReceipt(b) {
     setDownloadingId(b.bookingId);
