@@ -259,7 +259,12 @@ export default function RescheduleModal({
   const amenityTotal  = (booking?.amenities ?? []).reduce(
     (sum, a) => sum + Number(a.total ?? 0), 0
   );
-  const allowance     = Math.max(0, paidAmount + discount - amenityTotal); // max room rate affordable
+  // ORIGINAL booking's total — this is what "upgrade vs not" is measured
+  // against. Reservation-paid guests who shift to the same-rate room on
+  // a different date should pass the gate even though their paid_amount
+  // is lower; they committed to the original total already and the
+  // remaining balance just carries over.
+  const originalTotal = Math.max(0, Number(booking?.total ?? 0));
 
   const availabilityById = useMemo(() => {
     const map = new Map();
@@ -291,13 +296,15 @@ export default function RescheduleModal({
           remaining: Number(avail?.remaining ?? 0),
           slotAllowed,
           // Staff mode: upgrades allowed (balance accrues). Guest mode:
-          // must fit within what they paid.
+          // must fit within the original total they already committed
+          // to — same-rate shifts work even for reservation-paid
+          // guests whose paid_amount is below the full total.
           affordable: staffMode
             ? rate > 0
-            : (rate > 0 && subtotal - discount + amenityTotal <= paidAmount + 0.01),
+            : (rate > 0 && subtotal - discount + amenityTotal <= originalTotal + 0.01),
         };
       });
-  }, [rooms, slot, nights, availabilityById, paidAmount, discount, amenityTotal, staffMode]);
+  }, [rooms, slot, nights, availabilityById, originalTotal, discount, amenityTotal, staffMode]);
 
   const targetRoom = displayRooms.find(r => Number(r.id) === Number(targetRoomId));
 
@@ -305,8 +312,18 @@ export default function RescheduleModal({
   const rawNewTotal = targetRoom
     ? Math.max(0, rateForSlot(targetRoom, slot) * nights - discount + amenityTotal)
     : 0;
+  // D1 clamp still uses paidAmount — a fully-paid guest who downgrades
+  // shouldn't get a receipt total below what they already paid.
   const newTotal    = Math.max(rawNewTotal, paidAmount);
-  const delta       = rawNewTotal - paidAmount; // signed: negative = downgrade (resort keeps), positive = would need upgrade
+  // Upgrade detection uses originalTotal, not paidAmount. A guest who
+  // only paid the reservation fee still "committed" to the original
+  // full total; a same-rate shift to another room on a different date
+  // is NOT an upgrade even though newTotal > paidAmount.
+  const delta       = rawNewTotal - originalTotal; // signed vs commitment: >0 means genuine upgrade
+  // Delta vs PAID governs whether a downgrade note is shown (D1 case)
+  // — resort keeps whatever the paid amount exceeded the new raw total
+  // by. Only meaningful for guests who already paid above the new raw.
+  const paidDelta   = rawNewTotal - paidAmount;
 
   // Flag fixtures the new room doesn't support. Mirror the backend
   // drop logic so the preview warns correctly.
@@ -506,7 +523,7 @@ export default function RescheduleModal({
                 let reason = "";
                 if (!r.slotAllowed)       reason = `not offered for ${slot}`;
                 else if (!r.available)    reason = "fully booked";
-                else if (!r.affordable)   reason = `over your paid amount`;
+                else if (!r.affordable)   reason = `over your original rate`;
                 return (
                   <li key={r.id}>
                     <button type="button"
@@ -629,23 +646,29 @@ export default function RescheduleModal({
             </div>
             <div className="flex items-center justify-between gap-2">
               <span className="text-slate-700 font-semibold">Balance</span>
-              <span className={`font-bold ${delta > 0.01 ? "text-rose-700" : "text-emerald-700"}`}>
+              <span className={`font-bold ${(newTotal - paidAmount) > 0.01 ? "text-rose-700" : "text-emerald-700"}`}>
                 {fmtMoney(Math.max(0, newTotal - paidAmount))}
               </span>
             </div>
-            {delta < -0.01 && (
+            {/* D1 downgrade — only fires when paid exceeds the new raw
+                total (fully-paid guest downgrading). Reservation-paid
+                guests downgrading to a room that still costs more than
+                their paid portion don't hit this case. */}
+            {paidDelta < -0.01 && (
               <p className="mt-2 text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1.5">
                 <i className="fas fa-info-circle mr-1" aria-hidden="true"></i>
-                This change is cheaper by {fmtMoney(Math.abs(delta))}.
+                This change is cheaper by {fmtMoney(Math.abs(paidDelta))}.
                 {staffMode
                   ? " The difference stays with the resort — no refund."
                   : " The difference stays with the resort (no refund), consistent with our booking policy."}
               </p>
             )}
+            {/* Upgrade note — compares against original total so a
+                same-rate shift doesn't erroneously flag as upgrade. */}
             {staffMode && delta > 0.01 && (
               <p className="mt-2 text-[11px] text-rose-700 bg-rose-50 border border-rose-200 rounded px-2 py-1.5">
                 <i className="fas fa-triangle-exclamation mr-1" aria-hidden="true"></i>
-                Upgrade creates a <strong>{fmtMoney(delta)}</strong> balance. Guest settles this at check-in.
+                Upgrade creates a <strong>{fmtMoney(delta)}</strong> balance over the original rate. Guest settles this at check-in.
               </p>
             )}
             {droppedFixtureNames.length > 0 && (
