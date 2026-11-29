@@ -1399,11 +1399,11 @@ export default function WalkIn({ embedded = false }) {
                             </div>
                             <input
                               type="date"
-                              value={addDaysIso(form.visitDate, form.nights)}
-                              min={addDaysIso(form.visitDate, 1)}
-                              max={addDaysIso(form.visitDate, 30)}
+                              value={addDaysIso(form.date, form.nights)}
+                              min={addDaysIso(form.date, 1)}
+                              max={addDaysIso(form.date, 30)}
                               onChange={(e) => {
-                                const n = diffDaysIso(form.visitDate, e.target.value);
+                                const n = diffDaysIso(form.date, e.target.value);
                                 if (n >= 1 && n <= 30) setField('nights', n);
                               }}
                               className="w-full rounded-md border border-amber-300 bg-white px-3 py-2 text-sm text-amber-900 focus:outline-none focus:ring-2 focus:ring-amber-400"
