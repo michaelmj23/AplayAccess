@@ -940,14 +940,34 @@ export default function WalkIn({ embedded = false }) {
       {confirmOpen && (() => {
         const selRoom    = rooms.find(r => String(r.id) === String(form.roomId));
         const guestName  = form.fullName.trim();
-        const checkInLabel  = form.bookingType === 'night'    ? '6:00 PM'
-                            : form.bookingType === '24hr'     ? 'Any time (from 7 AM)'
-                            : form.bookingType === '24hr-pm'  ? 'Any time (from 6 PM)'
-                            : '7:00 AM';
-        const checkOutLabel = form.bookingType === 'night'    ? '6:00 AM (next day)'
-                            : form.bookingType === '24hr'     ? '6:00 AM (next day)'
-                            : form.bookingType === '24hr-pm'  ? '6:00 PM (next day)'
-                            : '5:00 PM';
+        // Date-aware check-in / check-out. Static "(next day)" labels
+        // were literally wrong for multi-night 24hr walk-ins — a 3-
+        // night stay actually departs 3 days later. Compute from
+        // form.date + effectiveNights so the summary reflects the
+        // real calendar window the staff is about to confirm.
+        const fmtDateShort = (d) => d ? d.toLocaleDateString('en-PH', {
+          month: 'short', day: '2-digit', year: 'numeric',
+        }) : '—';
+        const visitDateObj = form.date ? new Date(form.date + 'T00:00:00') : null;
+        const addDays = (d, n) => {
+          if (!d) return null;
+          const c = new Date(d); c.setDate(c.getDate() + n); return c;
+        };
+        const is24Local  = form.bookingType === '24hr' || form.bookingType === '24hr-pm';
+        const nightsCount = is24Local ? Math.max(1, Number(effectiveNights) || 1) : 1;
+        const outDateObj = form.bookingType === 'day'
+          ? visitDateObj
+          : form.bookingType === 'night'
+            ? addDays(visitDateObj, 1)
+            : addDays(visitDateObj, nightsCount);
+        const checkInLabel  = form.bookingType === 'night'    ? `${fmtDateShort(visitDateObj)} · 6:00 PM`
+                            : form.bookingType === '24hr'     ? `${fmtDateShort(visitDateObj)} · any time from 7 AM`
+                            : form.bookingType === '24hr-pm'  ? `${fmtDateShort(visitDateObj)} · any time from 6 PM`
+                            : `${fmtDateShort(visitDateObj)} · 7:00 AM`;
+        const checkOutLabel = form.bookingType === 'night'    ? `${fmtDateShort(outDateObj)} · 6:00 AM`
+                            : form.bookingType === '24hr'     ? `${fmtDateShort(outDateObj)} · 6:00 AM`
+                            : form.bookingType === '24hr-pm'  ? `${fmtDateShort(outDateObj)} · 6:00 PM`
+                            : `${fmtDateShort(outDateObj)} · 5:00 PM`;
         const dateLabel  = form.date ? new Date(form.date + 'T00:00:00').toLocaleDateString('en-PH', {
           weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'
         }) : '—';
@@ -1038,6 +1058,14 @@ export default function WalkIn({ embedded = false }) {
                         <td className="px-4 py-2.5 text-slate-500 font-medium">Check-out</td>
                         <td className="px-4 py-2.5 text-slate-900">{checkOutLabel}</td>
                       </tr>
+                      {/* Nights — only surface for 24hr stays. Day /
+                          Night are single-slot by definition. */}
+                      {is24Local && (
+                        <tr>
+                          <td className="px-4 py-2.5 text-slate-500 font-medium">Nights</td>
+                          <td className="px-4 py-2.5 text-slate-900">{nightsCount} {nightsCount === 1 ? 'night' : 'nights'}</td>
+                        </tr>
+                      )}
                       <tr>
                         <td className="px-4 py-2.5 text-slate-500 font-medium">Guests</td>
                         <td className="px-4 py-2.5 text-slate-900">{form.guests} pax</td>

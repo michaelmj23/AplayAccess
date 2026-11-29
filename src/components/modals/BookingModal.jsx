@@ -3249,12 +3249,42 @@ export default function BookingModal({ open, onClose, selectedRoom, rooms, onBoo
             indigo: "bg-indigo-100 text-indigo-800",
             purple: "bg-purple-100 text-purple-800",
           };
+          // Date-aware check-in / check-out strings. Previously these
+          // were static ("6:00 AM (next day)") which misled guests on
+          // multi-night 24hr bookings — a 3-night stay actually
+          // checks out 3 days later, not "next day". Compute from
+          // visitDate + nights so the summary tells the guest their
+          // real departure calendar date.
+          const fmtDateShort = (d) =>
+            d ? d.toLocaleDateString("en-PH", { month: "short", day: "2-digit", year: "numeric" }) : "—";
+          const visitDateObj = visitDate ? new Date(visitDate + "T00:00:00") : null;
+          const addDays = (d, n) => {
+            if (!d) return null;
+            const c = new Date(d); c.setDate(c.getDate() + n); return c;
+          };
+          const nightsCount = is24hr ? Math.max(1, Number(effectiveNights) || 1) : 1;
+          const inDateDay  = visitDateObj;                                  // Day / Night / 24hr
+          const outDateDay = bookingType === "day"
+            ? visitDateObj                                                  // same day
+            : bookingType === "night"
+              ? addDays(visitDateObj, 1)                                    // next morning
+              : addDays(visitDateObj, nightsCount);                         // 24hr: +N days
           const typeInfo = {
-            day:       { label: "Day Visit",   icon: "fa-sun",   color: "blue",   checkIn: "7:00 AM", checkOut: "5:00 PM (same day)" },
-            night:     { label: "Night Stay",  icon: "fa-moon",  color: "indigo", checkIn: "6:00 PM", checkOut: "6:00 AM (next day)" },
-            "24hr":    { label: "24 Hours AM", icon: "fa-clock", color: "purple", checkIn: "Any time (from 7 AM)", checkOut: "6:00 AM (next day)" },
-            "24hr-pm": { label: "24 Hours PM", icon: "fa-clock", color: "purple", checkIn: "Any time (from 6 PM)", checkOut: "6:00 PM (next day)" },
-          }[bookingType] ?? { label: "Day Visit", icon: "fa-sun", color: "blue", checkIn: "7:00 AM", checkOut: "5:00 PM (same day)" };
+            day:       { label: "Day Visit",   icon: "fa-sun",   color: "blue",
+                         checkIn: `${fmtDateShort(inDateDay)} · 7:00 AM`,
+                         checkOut: `${fmtDateShort(outDateDay)} · 5:00 PM` },
+            night:     { label: "Night Stay",  icon: "fa-moon",  color: "indigo",
+                         checkIn: `${fmtDateShort(inDateDay)} · 6:00 PM`,
+                         checkOut: `${fmtDateShort(outDateDay)} · 6:00 AM` },
+            "24hr":    { label: "24 Hours AM", icon: "fa-clock", color: "purple",
+                         checkIn: `${fmtDateShort(inDateDay)} · any time from 7 AM`,
+                         checkOut: `${fmtDateShort(outDateDay)} · 6:00 AM` },
+            "24hr-pm": { label: "24 Hours PM", icon: "fa-clock", color: "purple",
+                         checkIn: `${fmtDateShort(inDateDay)} · any time from 6 PM`,
+                         checkOut: `${fmtDateShort(outDateDay)} · 6:00 PM` },
+          }[bookingType] ?? { label: "Day Visit", icon: "fa-sun", color: "blue",
+                              checkIn: `${fmtDateShort(inDateDay)} · 7:00 AM`,
+                              checkOut: `${fmtDateShort(outDateDay)} · 5:00 PM` };
           const rateLabel = bookingType === "night" ? "Overnight rate" : is24hr ? "24-hour rate" : "Day visit rate";
           return (
           <div className="fixed inset-0 z-[60] overflow-y-auto flex items-center justify-center px-4 py-10"
@@ -3317,6 +3347,17 @@ export default function BookingModal({ open, onClose, selectedRoom, rooms, onBoo
                         <td className="px-4 py-2.5 text-gray-500 font-medium">Check-out</td>
                         <td className="px-4 py-2.5 text-gray-900">{typeInfo.checkOut}</td>
                       </tr>
+                      {/* Nights count — only meaningful for 24hr stays
+                          (Day / Night are always single-slot). Buried
+                          in the pricing breakdown before; guests had
+                          to compute "× N nights" themselves to know
+                          their stay length. */}
+                      {is24hr && (
+                        <tr>
+                          <td className="px-4 py-2.5 text-gray-500 font-medium">Nights</td>
+                          <td className="px-4 py-2.5 text-gray-900">{nightsCount} {nightsCount === 1 ? 'night' : 'nights'}</td>
+                        </tr>
+                      )}
                       {specialRequests && (
                         <tr>
                           <td className="px-4 py-2.5 text-gray-500 font-medium align-top">Requests</td>
