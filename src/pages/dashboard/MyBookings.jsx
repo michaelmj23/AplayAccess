@@ -1,8 +1,8 @@
 // src/pages/dashboard/MyBookings.jsx
 import { useEffect, useRef, useState, useMemo } from "react";
 import { Link, useSearchParams, useNavigate } from "react-router-dom";
-import { getBookings, cancelBooking, downloadReceipt } from "../../lib/bookingApi.js";
-import { submitReview } from "../../lib/reviewApi.js";
+import { getBookings, cancelBooking, downloadReceipt, rescheduleBooking } from "../../lib/bookingApi.js";
+import { submitReview, updateReview } from "../../lib/reviewApi.js";
 import { api } from "../../lib/api.js";
 import Modal from "../../components/modals/Modal.jsx";
 import BookingModal from "../../components/modals/BookingModal.jsx";
@@ -177,18 +177,14 @@ function CancelModalContent({ booking, reservationFeePct, onClose, onConfirmed }
   const feePct = Number(reservationFeePct || 20);
   const feeAmount = Math.round(Number(booking.total || 0) * feePct / 100);
 
-  async function handleConfirm() {
+  // The actual API call doesn't fire here any more — the parent
+  // optimistically marks the booking Cancelled, fans a 15s Undo
+  // toast, and only hits the backend if the user doesn't take it
+  // back. This modal just signals intent + closes.
+  function handleConfirm() {
     setError("");
-    setCancelling(true);
-    try {
-      await cancelBooking(booking.bookingId);
-      onConfirmed(booking.bookingId);
-      onClose();
-    } catch (err) {
-      setError(err?.response?.data?.message || "Failed to cancel booking. Please try again.");
-    } finally {
-      setCancelling(false);
-    }
+    onConfirmed(booking.bookingId);
+    onClose();
   }
 
   return (
@@ -214,14 +210,17 @@ function CancelModalContent({ booking, reservationFeePct, onClose, onConfirmed }
         {error && (
           <div className="rounded-md bg-rose-50 border border-rose-200 px-3 py-2 text-sm text-rose-700">{error}</div>
         )}
+        <p className="text-[11px] text-slate-500">
+          You'll have 15 seconds to undo this from the toast that appears.
+        </p>
         <div className="flex justify-end gap-2 pt-1">
-          <button type="button" onClick={onClose} disabled={cancelling}
-            className="px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-sm text-slate-700 disabled:opacity-60">
+          <button type="button" onClick={onClose}
+            className="px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-sm text-slate-700">
             Keep Booking
           </button>
-          <button type="button" onClick={handleConfirm} disabled={cancelling}
-            className="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-sm font-medium">
-            {cancelling ? "Cancelling..." : "Yes, Cancel"}
+          <button type="button" onClick={handleConfirm}
+            className="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-sm font-medium">
+            Yes, Cancel
           </button>
         </div>
       </div>
@@ -231,14 +230,23 @@ function CancelModalContent({ booking, reservationFeePct, onClose, onConfirmed }
 
 // ─── Review modal ─────────────────────────────────────────────────────────────
 function ReviewModalContent({ booking, onClose, onSubmitted }) {
-  const [rating, setRating]   = useState(0);
-  const [comment, setComment] = useState("");
+  // Edit mode is driven by the booking already having a `review`
+  // whose server-recorded createdAt is still inside the 5-minute
+  // edit window. The modal prefills from the existing review and
+  // swaps POST for PATCH on submit. Outside the window, the Edit
+  // Review button that opens this modal is hidden upstream, so
+  // this code path never fires stale.
+  const editing = !!booking?.review?.id;
+  const [rating, setRating]   = useState(editing ? Number(booking.review.rating) || 0 : 0);
+  const [comment, setComment] = useState(editing ? (booking.review.comment ?? "") : "");
   const [saving, setSaving]   = useState(false);
   const [error, setError]     = useState("");
   const [success, setSuccess] = useState(false);
 
-  const hasDraft = rating > 0 || !!comment.trim();
-  function guardedClose() { if (hasDraft && !confirm("Discard your review?")) return; onClose?.(); }
+  const hasDraft = editing
+    ? (rating !== Number(booking.review.rating) || comment !== (booking.review.comment ?? ""))
+    : (rating > 0 || !!comment.trim());
+  function guardedClose() { if (hasDraft && !confirm(editing ? "Discard your changes?" : "Discard your review?")) return; onClose?.(); }
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -246,15 +254,19 @@ function ReviewModalContent({ booking, onClose, onSubmitted }) {
     setError("");
     setSaving(true);
     try {
-      await submitReview({ booking_id: booking.bookingId, rating, comment });
-      onSubmitted(booking.bookingId, { rating, comment });
+      if (editing) {
+        await updateReview(booking.review.id, { rating, comment });
+      } else {
+        await submitReview({ booking_id: booking.bookingId, rating, comment });
+      }
+      onSubmitted(booking.bookingId, { rating, comment }, editing);
       setSuccess(true);
       setTimeout(onClose, 2500);
     } catch (err) {
       setError(
         err?.response?.data?.message ||
         Object.values(err?.response?.data?.errors || {})?.[0]?.[0] ||
-        "Failed to submit review. Please try again."
+        (editing ? "Failed to update review. Please try again." : "Failed to submit review. Please try again.")
       );
     } finally {
       setSaving(false);
@@ -267,11 +279,11 @@ function ReviewModalContent({ booking, onClose, onSubmitted }) {
         <div className="w-16 h-16 rounded-full bg-emerald-100 flex items-center justify-center mx-auto mb-4">
           <i className="fas fa-check text-emerald-600 text-2xl" />
         </div>
-        <h3 className="text-xl font-bold text-slate-900 mb-2">Review Submitted!</h3>
+        <h3 className="text-xl font-bold text-slate-900 mb-2">{editing ? "Review Updated!" : "Review Submitted!"}</h3>
         <p className="text-slate-500 text-sm mb-1">
           Thank you for your {rating}<i className="fas fa-star text-amber-400 mx-0.5" /> rating on <span className="font-medium">{booking.roomType}</span>.
         </p>
-        <p className="text-slate-600 text-xs">Your review is pending approval and will appear shortly.</p>
+        <p className="text-slate-600 text-xs">{editing ? "Your update will appear shortly." : "Your review is pending approval and will appear shortly."}</p>
       </div>
     );
   }
@@ -283,7 +295,7 @@ function ReviewModalContent({ booking, onClose, onSubmitted }) {
           <span className="w-9 h-9 rounded-lg bg-amber-100 flex items-center justify-center">
             <i className="fas fa-star text-amber-600 text-sm" />
           </span>
-          <h3 className="text-lg font-bold text-slate-900">Write a Review</h3>
+          <h3 className="text-lg font-bold text-slate-900">{editing ? "Edit Your Review" : "Write a Review"}</h3>
         </div>
         <button onClick={guardedClose} className="w-11 h-11 inline-flex items-center justify-center rounded-md text-slate-500 hover:text-slate-700 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"><i className="fas fa-times" /></button>
       </div>
@@ -320,7 +332,7 @@ function ReviewModalContent({ booking, onClose, onSubmitted }) {
             className="px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-sm text-slate-700">Cancel</button>
           <button type="submit" disabled={saving}
             className="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-700 disabled:opacity-60 text-white text-sm font-medium">
-            {saving ? "Submitting..." : "Submit Review"}
+            {saving ? (editing ? "Saving..." : "Submitting...") : (editing ? "Save Changes" : "Submit Review")}
           </button>
         </div>
       </form>
@@ -468,10 +480,80 @@ export default function MyBookings() {
     }
   }
 
+  // ─── Undo-aware cancel ────────────────────────────────────────────
+  // The CancelModal only signals intent now — the real API call
+  // fires here after a 15-second Undo window. Flow:
+  //   1. Save the row's prior status in a ref so Undo can restore it
+  //      without a refetch round-trip.
+  //   2. Flip the row to Cancelled in local state (optimistic).
+  //   3. Schedule the real `cancelBooking` POST for 15s later.
+  //   4. If the toast's Undo action fires first, clear the timer and
+  //      put the saved status back.
+  //   5. If the window expires, hit the backend; on failure we have
+  //      no original state to roll back to (the user already saw
+  //      "cancelled" for 15s), so we refetch + surface an error.
+  const pendingCancelsRef = useRef(new Map()); // bookingId → { timerId, prevStatus }
+
   function handleCancelConfirmed(bookingId) {
-    setItems(prev => prev.map(b => b.bookingId === bookingId ? { ...b, status: "Cancelled" } : b));
-    showToast("Booking cancelled successfully.", "success");
+    const prev = items.find(b => b.bookingId === bookingId);
+    if (!prev) return;
+
+    // If a previous Undo window is still open for this booking,
+    // cancel its timer so we don't fire two API calls for one click.
+    const existing = pendingCancelsRef.current.get(bookingId);
+    if (existing?.timerId) clearTimeout(existing.timerId);
+
+    setItems(list => list.map(b => b.bookingId === bookingId ? { ...b, status: "Cancelled" } : b));
+
+    const timerId = setTimeout(async () => {
+      pendingCancelsRef.current.delete(bookingId);
+      try {
+        await cancelBooking(bookingId);
+      } catch (err) {
+        // Backend refused the cancel — resync from truth and tell
+        // the user. Common cause: slot already moved to Checked In
+        // by staff in the meantime.
+        showToast(
+          err?.response?.data?.message || "We couldn't cancel this booking. It may no longer be cancellable.",
+          "error"
+        );
+        load();
+      }
+    }, 15000);
+
+    pendingCancelsRef.current.set(bookingId, { timerId, prevStatus: prev.status });
+
+    showToast(
+      "Booking cancelled — tap Undo to keep it.",
+      "info",
+      {
+        label: "Undo",
+        onClick: () => {
+          const entry = pendingCancelsRef.current.get(bookingId);
+          if (!entry) return; // timer already fired
+          clearTimeout(entry.timerId);
+          pendingCancelsRef.current.delete(bookingId);
+          setItems(list => list.map(b => b.bookingId === bookingId ? { ...b, status: entry.prevStatus } : b));
+          showToast("Cancellation undone — your booking is kept.", "success");
+        },
+      },
+      15000
+    );
   }
+
+  // Fire any pending cancel immediately on unmount so a guest who
+  // navigates away mid-undo-window doesn't leave state inconsistent
+  // with the server. Also clears timers so we don't double-fire.
+  useEffect(() => () => {
+    for (const { timerId } of pendingCancelsRef.current.values()) {
+      clearTimeout(timerId);
+    }
+    const toFlush = Array.from(pendingCancelsRef.current.keys());
+    pendingCancelsRef.current.clear();
+    for (const id of toFlush) {
+      cancelBooking(id).catch(() => {});
+    }
+  }, []);
 
   async function handleDownloadReceipt(b) {
     setDownloadingId(b.bookingId);
@@ -490,9 +572,41 @@ export default function MyBookings() {
     }
   }
 
-  function handleReviewSubmitted(bookingId, review) {
-    setItems(prev => prev.map(b => b.bookingId === bookingId ? { ...b, hasReview: true, review } : b));
-    showToast("Review submitted! Thank you.", "success");
+  function handleReviewSubmitted(bookingId, review, wasEdit) {
+    // On initial submit the server sets created_at = now, which is
+    // what gates the Edit Review button's visibility. On edit, the
+    // server keeps the original created_at (edit window measured
+    // from first submission), so we don't rewrite it here.
+    setItems(prev => prev.map(b => b.bookingId === bookingId
+      ? {
+          ...b,
+          hasReview: true,
+          review: {
+            ...(b.review ?? {}),
+            ...review,
+            // Preserve the id the server already assigned on first
+            // submit — needed for the PATCH call on edit.
+            id: b.review?.id ?? review.id,
+            createdAt: wasEdit ? (b.review?.createdAt ?? null) : new Date().toISOString(),
+          },
+        }
+      : b));
+    showToast(wasEdit ? "Review updated." : "Review submitted! Thank you.", "success");
+  }
+
+  // Review edit window — 5 minutes from createdAt. Mirrors the
+  // backend gate in ReviewController::update; the button only shows
+  // when both the id and createdAt are present (so a Pre-PATCH-API
+  // deploy's cached row doesn't flash an edit CTA that will 422 at
+  // the first click). Returns a boolean; MyBookings re-renders on
+  // state changes so this re-evaluates when the toast appears.
+  const REVIEW_EDIT_WINDOW_MS = 5 * 60 * 1000;
+  function canEditReview(b) {
+    const r = b?.review;
+    if (!r?.id || !r?.createdAt) return false;
+    const created = new Date(r.createdAt).getTime();
+    if (Number.isNaN(created)) return false;
+    return (Date.now() - created) < REVIEW_EDIT_WINDOW_MS;
   }
 
   // ─── Loading skeleton ────────────────────────────────────────────────────────
@@ -725,7 +839,14 @@ export default function MyBookings() {
                           <i className="fas fa-star mr-1" />Review
                         </button>
                       )}
-                      {b.status === "Completed" && b.hasReview && (
+                      {b.status === "Completed" && b.hasReview && canEditReview(b) && (
+                        <button onClick={(e) => { e.stopPropagation(); setReviewing(b); }}
+                          className="text-xs bg-amber-100 text-amber-700 px-2 py-1 rounded-lg hover:bg-amber-200"
+                          title="Edit your review — available for 5 minutes after submission.">
+                          <i className="fas fa-pen mr-1" />Edit review
+                        </button>
+                      )}
+                      {b.status === "Completed" && b.hasReview && !canEditReview(b) && (
                         <span className="text-xs text-emerald-700 bg-emerald-100 px-2 py-1 rounded-lg" title={b.review?.comment || ""}>
                           <i className="fas fa-star mr-1" />{b.review?.rating}/5 Reviewed
                         </span>
@@ -904,6 +1025,12 @@ export default function MyBookings() {
                       <i className="fas fa-star mr-1" />Review
                     </button>
                   )}
+                  {b.status === "Completed" && b.hasReview && canEditReview(b) && (
+                    <button onClick={() => setReviewing(b)} className="text-xs bg-amber-100 text-amber-700 px-2 py-1 rounded-lg"
+                      title="Edit your review — available for 5 minutes after submission.">
+                      <i className="fas fa-pen mr-1" />Edit review
+                    </button>
+                  )}
                   {(b.status === "Completed" || b.status === "Cancelled") && (
                     <button onClick={() => setRebooking(b)} className="text-xs bg-emerald-100 text-emerald-700 px-2 py-1 rounded-lg">
                       <i className="fas fa-rotate-right mr-1" />Book Again
@@ -964,13 +1091,55 @@ export default function MyBookings() {
       </Modal>
 
       {/* ── Reschedule modal ── */}
+      {/* On success we snapshot the PRIOR slot of this booking from
+          local state and expose an "Undo" action on the toast. Undo
+          calls the same reschedule endpoint again with the previous
+          room_id / date / booking_type / nights / assigned_unit, so
+          the server re-validates availability — if the prior slot
+          got taken in the meantime (rare in 15s) the 422 surfaces
+          and we tell the guest to retry manually. */}
       <RescheduleModal
         open={!!rescheduling}
         booking={rescheduling}
         onClose={() => setRescheduling(null)}
         onSuccess={() => {
+          const prior = rescheduling;
           setRescheduling(null);
-          showToast("Booking updated. We've emailed you an updated confirmation.", "success");
+          if (!prior) { load(); return; }
+          const priorDate = prior.checkIn
+            ? String(prior.checkIn).slice(0, 10) // YYYY-MM-DD
+            : null;
+          const priorPayload = priorDate ? {
+            room_id:      Number(prior.roomId),
+            date:         priorDate,
+            booking_type: prior.bookingType,
+            nights:       (prior.bookingType === '24hr' || prior.bookingType === '24hr-pm')
+                            ? Math.max(1, Number(prior.nights || 1)) : 1,
+            ...(prior.assignedUnit != null ? { assigned_unit: Number(prior.assignedUnit) } : {}),
+          } : null;
+
+          showToast(
+            "Booking updated. We've emailed you an updated confirmation.",
+            "success",
+            priorPayload ? {
+              label: "Undo",
+              onClick: async () => {
+                try {
+                  await rescheduleBooking(prior.bookingId, priorPayload);
+                  showToast("Change undone — your original slot is back.", "success");
+                  load();
+                } catch (err) {
+                  showToast(
+                    err?.response?.data?.message ||
+                    "Couldn't restore the previous slot — it may have been taken. Please reschedule manually.",
+                    "error"
+                  );
+                  load();
+                }
+              },
+            } : null,
+            15000
+          );
           load();
         }} />
 
@@ -1134,6 +1303,13 @@ export default function MyBookings() {
                 <button onClick={() => { setSelected(null); setReviewing(selected); }}
                   className="px-4 py-2 bg-amber-100 text-amber-700 rounded-xl text-sm hover:bg-amber-200">
                   <i className="fas fa-star mr-1" />Leave Review
+                </button>
+              )}
+              {selected.status === "Completed" && selected.hasReview && canEditReview(selected) && (
+                <button onClick={() => { setSelected(null); setReviewing(selected); }}
+                  className="px-4 py-2 bg-amber-100 text-amber-700 rounded-xl text-sm hover:bg-amber-200"
+                  title="Edit your review — available for 5 minutes after submission.">
+                  <i className="fas fa-pen mr-1" />Edit Review
                 </button>
               )}
               {["Confirmed", "Checked In", "Completed"].includes(selected.status) && (

@@ -14,3 +14,13 @@ export async function submitReview(payload) {
   const res = await api.post("/api/reviews", payload);
   return res.data;
 }
+
+/**
+ * PATCH /api/reviews/{id} — edit own review inside the 5-minute window
+ * @param {number} reviewId
+ * @param {{ rating: number, comment?: string }} payload
+ */
+export async function updateReview(reviewId, payload) {
+  const res = await api.patch(`/api/reviews/${reviewId}`, payload);
+  return res.data;
+}

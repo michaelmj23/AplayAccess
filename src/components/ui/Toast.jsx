@@ -13,10 +13,15 @@ export function useToast(duration = 4000) {
   const [toast, setToast] = useState({ message: "", type: "error", action: null });
   const timerRef = useRef(null);
 
-  const showToast = useCallback((message, type = "error", action = null) => {
+  // `customDuration` lets callers override the hook-wide default for
+  // a single toast. Needed for undo-style toasts that must stay
+  // visible long enough for the user to actually click Undo (~15s)
+  // without extending every toast in the app to that length.
+  const showToast = useCallback((message, type = "error", action = null, customDuration = null) => {
     setToast({ message, type, action });
     if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => setToast({ message: "", type: "error", action: null }), duration);
+    const ms = (typeof customDuration === 'number' && customDuration > 0) ? customDuration : duration;
+    timerRef.current = setTimeout(() => setToast({ message: "", type: "error", action: null }), ms);
   }, [duration]);
 
   const clearToast = useCallback(() => {
