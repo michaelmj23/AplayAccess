@@ -570,9 +570,18 @@ export default function RescheduleModal({
               <i className="fas fa-circle-info text-slate-400 mt-0.5" aria-hidden="true"></i>
               <span>
                 Want to upgrade to a bigger room?
-                <a href="/dashboard/messages" className="ml-1 font-semibold text-sky-700 hover:text-sky-900 underline underline-offset-2">
+                <button type="button"
+                  onClick={() => {
+                    // Fires the open-chat event the guest ChatWidget
+                    // listens to. Closes this modal so the chat bubble
+                    // isn't buried behind the dialog backdrop; the
+                    // booking stays intact for the guest to return to.
+                    window.dispatchEvent(new CustomEvent('aplaya:open-chat'));
+                    onClose?.();
+                  }}
+                  className="ml-1 font-semibold text-sky-700 hover:text-sky-900 underline underline-offset-2">
                   Message the resort
-                </a>
+                </button>
                 <span className="text-slate-400"> · we'll help settle the balance.</span>
               </span>
             </p>

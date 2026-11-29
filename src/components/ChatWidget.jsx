@@ -76,6 +76,17 @@ export default function ChatWidget() {
       .finally(() => setLoadingKw(false));
   }, []);
 
+  // Open-from-elsewhere hook. Any component in the guest layout can
+  // fire `window.dispatchEvent(new CustomEvent('aplaya:open-chat'))`
+  // to pop the chat bubble open — RescheduleModal's 'Message the
+  // resort' link uses this instead of navigating to /dashboard/
+  // messages, so the guest doesn't lose their reschedule context.
+  useEffect(() => {
+    const handler = () => setOpen(true);
+    window.addEventListener('aplaya:open-chat', handler);
+    return () => window.removeEventListener('aplaya:open-chat', handler);
+  }, []);
+
   // Scroll to bottom on new messages
   useEffect(() => {
     if (open) bottomRef.current?.scrollIntoView({ behavior: "smooth" });
