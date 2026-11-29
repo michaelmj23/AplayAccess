@@ -101,7 +101,7 @@ function diffDaysIso(startIso, endIso) {
   return Math.round((b - a) / 86400000);
 }
 
-export default function BookingModal({ open, onClose, selectedRoom, rooms, onBooked, guestMode: guestModeProp = false, resumeBooking = null }) {
+export default function BookingModal({ open, onClose, selectedRoom, rooms, onBooked, guestMode: guestModeProp = false, resumeBooking = null, rebookFrom = null }) {
   // Resume mode: user clicked a Pending booking from MyBookings / Dashboard.
   // We skip the room/date/guests picker entirely — the booking exists
   // server-side with those values locked in. Only two actions are valid:
@@ -665,8 +665,28 @@ export default function BookingModal({ open, onClose, selectedRoom, rooms, onBoo
       setPricing(DEFAULTS);
       setStep(1);
       setShowRequests(false);
+
+      // Rebook prefill from a past booking. Carries structural choices
+      // (room, slot type, nights) but leaves date, promo, guest count,
+      // and special requests blank so the guest treats this as a fresh
+      // stay. Legacy 24hr-pm bookings collapse to 24hr for the picker
+      // since the online UI doesn't expose 24hr-pm.
+      if (rebookFrom) {
+        const matchedRoom = rooms.find(
+          r => String(r.id) === String(rebookFrom.roomId)
+            || r.name === rebookFrom.roomType
+        );
+        if (matchedRoom) setRoomId(String(matchedRoom.id));
+
+        const rbType = rebookFrom.bookingType === '24hr-pm' ? '24hr' : rebookFrom.bookingType;
+        if (rbType === 'day' || rbType === 'night' || rbType === '24hr') {
+          setBookingType(rbType);
+          const is24 = rbType === '24hr';
+          setNights(is24 ? Math.max(1, Math.min(30, Number(rebookFrom.nights ?? 1))) : 1);
+        }
+      }
     }
-  }, [open, selectedRoom]);
+  }, [open, selectedRoom, rebookFrom]);
 
   // ── Selected room metadata ─────────────────────────────────────────────────
   const selectedRoomObj = useMemo(
@@ -795,6 +815,28 @@ export default function BookingModal({ open, onClose, selectedRoom, rooms, onBoo
   // Pavilion booking the guest switches to mid-flow.
   const [optionalQtys, setOptionalQtys] = useState({});
   useEffect(() => { setOptionalQtys({}); }, [roomId]);
+
+  // Rebook prefill for addons. Runs AFTER the roomId-change reset
+  // above (same commit, declared later), so the empty-reset doesn't
+  // wipe our prefill. Guarded by a ref so the prefill applies exactly
+  // once per open — a later manual room change still gets the normal
+  // empty reset and doesn't re-prefill the old booking's addons.
+  const rebookAddonsAppliedRef = useRef(false);
+  useEffect(() => {
+    if (!open) { rebookAddonsAppliedRef.current = false; return; }
+    if (!rebookFrom || rebookAddonsAppliedRef.current) return;
+    if (!roomId) return; // wait for room to settle
+    const list = Array.isArray(rebookFrom.amenities) ? rebookFrom.amenities : [];
+    if (list.length === 0) { rebookAddonsAppliedRef.current = true; return; }
+    const seed = {};
+    for (const a of list) {
+      const name = String(a?.name ?? '');
+      const qty  = Math.max(0, Number(a?.qty ?? 0));
+      if (name && qty > 0) seed[name] = qty;
+    }
+    setOptionalQtys(seed);
+    rebookAddonsAppliedRef.current = true;
+  }, [open, rebookFrom, roomId]);
   const optionalTotal = useMemo(
     () => optionalAddons.reduce((sum, a) => {
       const qty = Number(optionalQtys[a.name] || 0);

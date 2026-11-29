@@ -7,6 +7,8 @@ import { api } from "../../lib/api.js";
 import Modal from "../../components/modals/Modal.jsx";
 import BookingModal from "../../components/modals/BookingModal.jsx";
 import RescheduleModal from "../../components/modals/RescheduleModal.jsx";
+import { getResortRooms } from "../../lib/resortApi.js";
+import { RESORT_ID } from "../../lib/config.js";
 import Toast, { useToast } from "../../components/ui/Toast";
 import { Helmet } from "react-helmet-async";
 import { fmtDateTime } from "../../lib/format";
@@ -342,6 +344,8 @@ export default function MyBookings() {
   // the Continue Payment action button. Feeds BookingModal's
   // resumeBooking prop. Null means the modal is closed.
   const [resuming, setResuming]     = useState(null);
+  const [rebooking, setRebooking]   = useState(null); // booking shape passed to BookingModal as rebookFrom
+  const [roomsCatalog, setRoomsCatalog] = useState([]);
   const [searchParams] = useSearchParams();
   const navigate       = useNavigate();
   const [checkingIn, setCheckingIn]     = useState(false);
@@ -361,6 +365,24 @@ export default function MyBookings() {
     load();
     api.get("/api/pricing")
       .then(r => setReservationFeePct(Number(r.data?.data?.reservation_fee_pct ?? 20)))
+      .catch(() => {});
+    // Room catalog, cached once. Needed by BookingModal for the rebook
+    // flow (resume mode passes rooms={[]} because the room is locked
+    // server-side; rebook needs the full picker so the guest can swap).
+    getResortRooms(RESORT_ID)
+      .then(data => setRoomsCatalog((data ?? []).map(r => ({
+        id:                    r?.id ?? null,
+        name:                  r?.name ?? "Room",
+        image:                 r?.image ?? null,
+        day_rate:              Number(r?.day_rate ?? 0),
+        overnight_rate:        Number(r?.overnight_rate ?? 0),
+        rate_24hr:             Number(r?.rate_24hr ?? 0),
+        capacity_label:        r?.capacity_label ?? "",
+        quantity:              Number(r?.quantity ?? 1),
+        allowed_booking_types: r?.allowed_booking_types ?? null,
+        attached_addons:       r?.attached_addons ?? [],
+        category:              r?.category ?? "",
+      }))))
       .catch(() => {});
   }, []);
 
@@ -686,6 +708,18 @@ export default function MyBookings() {
                           <i className="fas fa-star mr-1" />{b.review?.rating}/5 Reviewed
                         </span>
                       )}
+                      {/* Book Again — Completed + Cancelled only. Opens
+                          the booking modal prefilled with the prior
+                          room / slot type / nights / addons. Date,
+                          promo, guest count, special requests are
+                          intentionally NOT carried so the guest treats
+                          this as a fresh stay. */}
+                      {(b.status === "Completed" || b.status === "Cancelled") && (
+                        <button onClick={() => setRebooking(b)}
+                          className="text-xs bg-emerald-100 text-emerald-700 px-2 py-1 rounded-lg hover:bg-emerald-200">
+                          <i className="fas fa-rotate-right mr-1" />Book Again
+                        </button>
+                      )}
                       {["Confirmed", "Checked In", "Completed"].includes(b.status) && (
                         <button onClick={() => handleDownloadReceipt(b)}
                           disabled={downloadingId === b.bookingId}
@@ -836,6 +870,11 @@ export default function MyBookings() {
                       <i className="fas fa-star mr-1" />Review
                     </button>
                   )}
+                  {(b.status === "Completed" || b.status === "Cancelled") && (
+                    <button onClick={() => setRebooking(b)} className="text-xs bg-emerald-100 text-emerald-700 px-2 py-1 rounded-lg">
+                      <i className="fas fa-rotate-right mr-1" />Book Again
+                    </button>
+                  )}
                   {["Confirmed", "Checked In", "Completed"].includes(b.status) && (
                     <button onClick={() => handleDownloadReceipt(b)} disabled={downloadingId === b.bookingId}
                       className="text-xs bg-sky-100 text-sky-700 px-2 py-1 rounded-lg disabled:opacity-50">
@@ -863,6 +902,21 @@ export default function MyBookings() {
         resumeBooking={resuming}
         onBooked={() => {
           setResuming(null);
+          getBookings().then(fresh => setItems(fresh)).catch(() => {});
+        }}
+      />
+
+      {/* Rebook flow — opens a FRESH booking modal with structural
+          choices prefilled from a past booking. Separate mount so
+          `open` can be true without conflicting with the resume flow
+          above (different booking, different mode). */}
+      <BookingModal
+        open={!!rebooking}
+        onClose={() => setRebooking(null)}
+        rooms={roomsCatalog}
+        rebookFrom={rebooking}
+        onBooked={() => {
+          setRebooking(null);
           getBookings().then(fresh => setItems(fresh)).catch(() => {});
         }}
       />
@@ -999,6 +1053,12 @@ export default function MyBookings() {
                 <button onClick={() => { setSelected(null); setRescheduling(selected); }}
                   className="px-4 py-2 bg-sky-100 text-sky-700 rounded-xl text-sm hover:bg-sky-200">
                   <i className="fas fa-calendar-pen mr-1" />Change Booking
+                </button>
+              )}
+              {(selected.status === "Completed" || selected.status === "Cancelled") && (
+                <button onClick={() => { setSelected(null); setRebooking(selected); }}
+                  className="px-4 py-2 bg-emerald-100 text-emerald-700 rounded-xl text-sm hover:bg-emerald-200">
+                  <i className="fas fa-rotate-right mr-1" />Book Again
                 </button>
               )}
               {selected.status === "Completed" && !selected.hasReview && (
