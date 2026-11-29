@@ -51,6 +51,7 @@ export default function RescheduleModal({ open, booking, onClose, onSuccess }) {
 
   const [date, setDate]             = useState("");
   const [slot, setSlot]             = useState("day");
+  const [nights, setNights]         = useState(1);
   const [targetRoomId, setTargetRoomId] = useState(null);
 
   const [submitting, setSubmitting] = useState(false);
@@ -58,13 +59,25 @@ export default function RescheduleModal({ open, booking, onClose, onSuccess }) {
 
   // Initialise target to the booking's own room + slot + tomorrow when
   // the modal opens, so the preview is meaningful from the first render.
+  // Nights carries over from the original booking so a paid 3-night
+  // 24hr stay doesn't silently collapse to 1 night on reschedule.
   useEffect(() => {
     if (!open || !booking) return;
     setDate(minDateIso());
-    setSlot(booking.bookingType === "24hr-pm" ? "24hr" : (booking.bookingType || "day"));
+    const initSlot = booking.bookingType === "24hr-pm" ? "24hr" : (booking.bookingType || "day");
+    setSlot(initSlot);
+    const initNights = initSlot === "24hr" ? Math.max(1, Number(booking.nights ?? 1)) : 1;
+    setNights(initNights);
     setTargetRoomId(booking.roomId ?? null);
     setError("");
   }, [open, booking]);
+
+  // Clamp nights back to 1 whenever the slot leaves 24hr — Day/Night
+  // bookings are single-window only and the backend rejects nights > 1
+  // on those types.
+  useEffect(() => {
+    if (slot !== "24hr" && nights !== 1) setNights(1);
+  }, [slot, nights]);
 
   // Fetch rooms catalog once per open — rate / fixture data not in availability response.
   useEffect(() => {
@@ -115,7 +128,9 @@ export default function RescheduleModal({ open, booking, onClose, onSuccess }) {
     return map;
   }, [availability]);
 
-  // Filter rooms to those the guest can see as options.
+  // Filter rooms to those the guest can see as options. `rate` is the
+  // per-night snapshot; affordability compares rate * nights against
+  // what the guest paid (matches backend reschedule pricing).
   const displayRooms = useMemo(() => {
     return rooms
       .filter(r => r.category !== "admission" && r.category !== "tent")
@@ -124,22 +139,24 @@ export default function RescheduleModal({ open, booking, onClose, onSuccess }) {
         const avail  = availabilityById.get(Number(r.id));
         const allowed = r.allowed_booking_types;
         const slotAllowed = !Array.isArray(allowed) || allowed.length === 0 || allowed.includes(slot);
+        const subtotal = rate * nights;
         return {
           ...r,
           rate,
+          subtotal,
           available: Boolean(avail?.available),
           remaining: Number(avail?.remaining ?? 0),
           slotAllowed,
-          affordable: rate > 0 && rate - discount + amenityTotal <= paidAmount + 0.01,
+          affordable: rate > 0 && subtotal - discount + amenityTotal <= paidAmount + 0.01,
         };
       });
-  }, [rooms, slot, availabilityById, paidAmount, discount, amenityTotal]);
+  }, [rooms, slot, nights, availabilityById, paidAmount, discount, amenityTotal]);
 
   const targetRoom = displayRooms.find(r => Number(r.id) === Number(targetRoomId));
 
-  // Preview math — same formula as backend.
+  // Preview math — same formula as backend: roomSubtotal = rate * nights.
   const rawNewTotal = targetRoom
-    ? Math.max(0, rateForSlot(targetRoom, slot) - discount + amenityTotal)
+    ? Math.max(0, rateForSlot(targetRoom, slot) * nights - discount + amenityTotal)
     : 0;
   const newTotal    = Math.max(rawNewTotal, paidAmount);
   const delta       = rawNewTotal - paidAmount; // signed: negative = downgrade (resort keeps), positive = would need upgrade
@@ -175,12 +192,13 @@ export default function RescheduleModal({ open, booking, onClose, onSuccess }) {
     if (!targetRoom.available)   return false;
     if (!targetRoom.affordable)  return false;
     if (delta > 0.01)            return false;
-    const sameRoom = Number(targetRoomId) === Number(booking?.roomId);
-    const sameSlot = slot === (booking?.bookingType === "24hr-pm" ? "24hr" : booking?.bookingType);
-    const sameDate = booking?.checkIn && date === String(booking.checkIn).slice(0, 10);
-    if (sameRoom && sameSlot && sameDate) return false;
+    const sameRoom   = Number(targetRoomId) === Number(booking?.roomId);
+    const sameSlot   = slot === (booking?.bookingType === "24hr-pm" ? "24hr" : booking?.bookingType);
+    const sameDate   = booking?.checkIn && date === String(booking.checkIn).slice(0, 10);
+    const sameNights = Number(nights) === Math.max(1, Number(booking?.nights ?? 1));
+    if (sameRoom && sameSlot && sameDate && sameNights) return false;
     return true;
-  }, [targetRoom, date, slot, delta, targetRoomId, booking]);
+  }, [targetRoom, date, slot, nights, delta, targetRoomId, booking]);
 
   async function handleConfirm() {
     if (!canSubmit || submitting || !booking) return;
@@ -191,6 +209,7 @@ export default function RescheduleModal({ open, booking, onClose, onSuccess }) {
         room_id:      Number(targetRoomId),
         date,
         booking_type: slot,
+        nights:       slot === "24hr" ? Math.max(1, Number(nights)) : 1,
       });
       onSuccess?.(res);
     } catch (e) {
@@ -236,7 +255,7 @@ export default function RescheduleModal({ open, booking, onClose, onSuccess }) {
         </div>
 
         {/* Target picker */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-4">
+        <div className={`grid grid-cols-1 ${slot === "24hr" ? "md:grid-cols-3" : "md:grid-cols-2"} gap-3 mb-4`}>
           <label className="block">
             <span className="text-xs font-semibold text-slate-700">New date</span>
             <input type="date"
@@ -254,6 +273,15 @@ export default function RescheduleModal({ open, booking, onClose, onSuccess }) {
               ))}
             </select>
           </label>
+          {slot === "24hr" && (
+            <label className="block">
+              <span className="text-xs font-semibold text-slate-700">Nights</span>
+              <input type="number" min="1" max="30"
+                value={nights}
+                onChange={e => setNights(Math.max(1, Math.min(30, Number(e.target.value) || 1)))}
+                className="mt-1 w-full border border-slate-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500" />
+            </label>
+          )}
         </div>
 
         {/* Room list */}
@@ -296,8 +324,12 @@ export default function RescheduleModal({ open, booking, onClose, onSuccess }) {
                           </p>
                         </div>
                         <div className="text-right shrink-0">
-                          <p className="text-sm font-semibold text-slate-900">{fmtMoney(r.rate)}</p>
-                          <p className="text-[10px] text-slate-400">per {slot}</p>
+                          <p className="text-sm font-semibold text-slate-900">
+                            {nights > 1 ? fmtMoney(r.subtotal) : fmtMoney(r.rate)}
+                          </p>
+                          <p className="text-[10px] text-slate-400">
+                            {nights > 1 ? `${fmtMoney(r.rate)} × ${nights} nights` : `per ${slot}`}
+                          </p>
                         </div>
                       </div>
                     </button>
@@ -315,12 +347,14 @@ export default function RescheduleModal({ open, booking, onClose, onSuccess }) {
             <div className="flex items-center justify-between gap-2 mb-1">
               <span className="text-slate-600">New stay</span>
               <span className="font-medium text-slate-900">
-                {targetRoom.name} · {date} · {slot}
+                {targetRoom.name} · {date} · {slot}{nights > 1 ? ` · ${nights} nights` : ""}
               </span>
             </div>
             <div className="flex items-center justify-between gap-2 mb-1">
-              <span className="text-slate-600">New room rate</span>
-              <span className="font-medium text-slate-900">{fmtMoney(rateForSlot(targetRoom, slot))}</span>
+              <span className="text-slate-600">
+                New room rate{nights > 1 ? ` (${fmtMoney(rateForSlot(targetRoom, slot))} × ${nights})` : ""}
+              </span>
+              <span className="font-medium text-slate-900">{fmtMoney(rateForSlot(targetRoom, slot) * nights)}</span>
             </div>
             {amenityTotal > 0 && (
               <div className="flex items-center justify-between gap-2 mb-1">
