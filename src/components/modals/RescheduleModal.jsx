@@ -560,6 +560,23 @@ export default function RescheduleModal({
               })}
             </ul>
           )}
+          {/* Upgrade hint — shown to guests only, and only when the
+              current room list has at least one room they can't take
+              because it's pricier than their original rate. Points
+              them at the messages inbox so they don't dead-end on a
+              greyed-out room card. */}
+          {!staffMode && displayRooms.some(r => !r.affordable && r.rate > 0) && (
+            <p className="mt-2 text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded px-2 py-1.5 flex items-start gap-1.5">
+              <i className="fas fa-circle-info text-slate-400 mt-0.5" aria-hidden="true"></i>
+              <span>
+                Want to upgrade to a bigger room?
+                <a href="/dashboard/messages" className="ml-1 font-semibold text-sky-700 hover:text-sky-900 underline underline-offset-2">
+                  Message the resort
+                </a>
+                <span className="text-slate-400"> · we'll help settle the balance.</span>
+              </span>
+            </p>
+          )}
         </div>
         )}
 
