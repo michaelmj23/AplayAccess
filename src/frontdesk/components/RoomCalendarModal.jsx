@@ -263,9 +263,14 @@ export default function RoomCalendarModal({ room, bookings = [], open, onClose, 
                   {items.map(b => (
                     <li key={b.bookingId} className="flex items-start justify-between gap-2 bg-white rounded-md px-2 py-1.5 border border-slate-200">
                       <div className="min-w-0 text-xs">
-                        <p className="font-medium text-slate-900 truncate">
-                          {b.guest || b.guestName || 'Guest'}
-                          <span className="ml-1 text-[10px] text-slate-400 font-normal">· {b.bookingType || ''}</span>
+                        <p className="font-medium text-slate-900 truncate flex items-center gap-1.5 flex-wrap">
+                          <span>{b.guest || b.guestName || 'Guest'}</span>
+                          {b.unitLabel && Number(room?.quantity ?? 1) > 1 && (
+                            <span className="inline-flex items-center gap-1 text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-indigo-100 text-indigo-700 uppercase tracking-wide">
+                              <i className="fas fa-key text-[8px]" aria-hidden="true"></i>{b.unitLabel}
+                            </span>
+                          )}
+                          <span className="text-[10px] text-slate-400 font-normal">· {b.bookingType || ''}</span>
                         </p>
                         <p className="text-[10px] text-slate-500 truncate">
                           {fmtTime(b.checkIn)} → {fmtTime(b.checkOut)} · {b.status}

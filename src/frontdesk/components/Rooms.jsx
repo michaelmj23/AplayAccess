@@ -193,6 +193,11 @@ function getMultiSlotStatus(roomName, quantity, bookings, slot) {
   // Completed with a future check_out counts as a cleaning unit — the
   // backend holds a 1-hour housekeeping buffer there; a walk-in trying
   // to grab it would be rejected by the overlap check.
+  // Per-unit map so the card can render labeled chips (A, B, Sunrise,
+  // etc.) coloured by state. Null entries fill in as 'vacant' after
+  // the loop so the chip count always equals quantity.
+  const unitStates = new Map();
+
   bookings.filter(b => {
     if (b.roomType !== roomName) return false;
     if (b.status === 'Cancelled' || b.status === 'Pending' || b.status === 'No-Show') return false;
@@ -205,10 +210,24 @@ function getMultiSlotStatus(roomName, quantity, bookings, slot) {
   }).forEach(b => {
     const r = bookingRange(b);
     if (!r) return;
-    if (b.status === 'Checked In') { occupied++; return; }
-    if (b.status === 'Completed')  { cleaning++; return; }
-    if (now >= r.ci && now < r.co) occupied++;
-    else if (now < r.ci)           incoming++;
+    const unit = b.assignedUnit ? Number(b.assignedUnit) : null;
+    if (b.status === 'Checked In') {
+      occupied++;
+      if (unit) unitStates.set(unit, { state: 'occupied', b });
+      return;
+    }
+    if (b.status === 'Completed') {
+      cleaning++;
+      if (unit) unitStates.set(unit, { state: 'cleaning', b });
+      return;
+    }
+    if (now >= r.ci && now < r.co) {
+      occupied++;
+      if (unit) unitStates.set(unit, { state: 'occupied', b });
+    } else if (now < r.ci) {
+      incoming++;
+      if (unit) unitStates.set(unit, { state: 'incoming', b });
+    }
   });
 
   const booked = occupied + incoming + cleaning;
@@ -217,7 +236,7 @@ function getMultiSlotStatus(roomName, quantity, bookings, slot) {
                : cleaning > 0 ? 'cleaning'
                : incoming > 0 ? 'incoming'
                : 'vacant';
-  return { multi: true, quantity, occupied, cleaning, incoming, vacant, status };
+  return { multi: true, quantity, occupied, cleaning, incoming, vacant, status, unitStates };
 }
 
 const getDayStatus        = (roomName, bookings)           => getSlotStatus(roomName, bookings, 'day');
@@ -341,19 +360,26 @@ function fmtDateLabel(dt) {
 
 // ─── MultiUnitCard — for cottages / pavilions with quantity > 1 ──────────────
 function MultiUnitCard({ room, info, onOpen, onOpenCalendar }) {
-  const { quantity, occupied, incoming, vacant, cleaning = 0 } = info;
+  const { quantity, occupied, incoming, vacant, cleaning = 0, unitStates } = info;
 
-  // Dot order: occupied → cleaning → incoming → vacant. Puts the
-  // "right now" states (rose + amber) adjacent, then upcoming states
-  // (sky arrivals), then free units. Mirrors the colour priority the
-  // summary tiles already use.
-  const dots = [];
-  for (let i = 0; i < quantity; i++) {
-    if (i < occupied)                                       dots.push('bg-rose-500');
-    else if (i < occupied + cleaning)                       dots.push('bg-amber-500');
-    else if (i < occupied + cleaning + incoming)            dots.push('bg-sky-500');
-    else                                                    dots.push('bg-emerald-400');
+  // Per-unit labeled chips. Each physical unit (1..quantity) renders
+  // as a small pill coloured by state, with the owner-configured
+  // label (or 'Unit N' fallback). This replaces the earlier generic
+  // dot grid — staff can now see 'Sunrise: occupied, Sunset: free'
+  // without clicking into the detail modal.
+  const labels = Array.isArray(room?.unit_labels) ? room.unit_labels : [];
+  const chips = [];
+  for (let i = 1; i <= quantity; i++) {
+    const label = (labels[i - 1] && String(labels[i - 1]).trim()) ? String(labels[i - 1]) : String(i);
+    const st    = unitStates?.get?.(i)?.state ?? 'vacant';
+    chips.push({ index: i, label, state: st });
   }
+  const chipClass = (st) => {
+    if (st === 'occupied') return 'bg-rose-100 text-rose-800 border-rose-300';
+    if (st === 'cleaning') return 'bg-amber-100 text-amber-800 border-amber-300';
+    if (st === 'incoming') return 'bg-sky-100 text-sky-800 border-sky-300';
+    return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+  };
 
   return (
     <div
@@ -380,10 +406,21 @@ function MultiUnitCard({ room, info, onOpen, onOpenCalendar }) {
         </div>
       </div>
 
-      {/* Dot grid */}
-      <div className="flex flex-wrap gap-0.5">
-        {dots.slice(0, 24).map((c, i) => <span key={i} className={`w-2.5 h-2.5 rounded-full ${c}`} />)}
-        {quantity > 24 && <span className="text-[9px] text-slate-400 self-center ml-0.5">+{quantity - 24}</span>}
+      {/* Per-unit chip row — labeled, colour-coded. Caps at 20
+          visible chips so a 30-unit room stays compact; extras get a
+          '+N more' line. Each chip is read-only; the parent card's
+          onOpen still routes staff to the detail modal. */}
+      <div className="flex flex-wrap gap-1">
+        {chips.slice(0, 20).map(c => (
+          <span key={c.index}
+            title={`${c.label}: ${c.state}`}
+            className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${chipClass(c.state)}`}>
+            {c.label}
+          </span>
+        ))}
+        {quantity > 20 && (
+          <span className="text-[9px] text-slate-400 self-center ml-0.5">+{quantity - 20}</span>
+        )}
       </div>
 
       {/* Counts — compact inline. "Pend" chip removed along with the
