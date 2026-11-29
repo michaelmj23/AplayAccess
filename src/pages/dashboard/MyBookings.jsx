@@ -644,7 +644,8 @@ export default function MyBookings() {
                       // know it scales with actual arrivals.
                       const entrance    = effectiveEntrance(b);
                       const entranceFinal = entranceIsFinal(b);
-                      const grandTotal  = Number(b.total ?? 0) + entrance;
+                      const dmg          = Number(b.damagesTotal ?? 0);
+                      const grandTotal  = Number(b.total ?? 0) + entrance + dmg;
                       const outstanding = Math.max(0, grandTotal - Number(b.paidAmount ?? 0));
                       return (
                         <>
@@ -653,6 +654,11 @@ export default function MyBookings() {
                             <div className="text-[11px] text-slate-400">
                               incl. ₱{entrance.toLocaleString()} entrance
                               {!entranceFinal && <span className="ml-1 text-amber-600">est.</span>}
+                            </div>
+                          )}
+                          {dmg > 0 && (
+                            <div className="text-[11px] text-rose-600">
+                              incl. ₱{dmg.toLocaleString()} damages
                             </div>
                           )}
                           {outstanding > 0 && b.status !== 'Pending' && b.status !== 'Cancelled' && (
@@ -841,7 +847,8 @@ export default function MyBookings() {
                   {(() => {
                     const entrance      = effectiveEntrance(b);
                     const entranceFinal = entranceIsFinal(b);
-                    const grandTotal    = Number(b.total ?? 0) + entrance;
+                    const dmg          = Number(b.damagesTotal ?? 0);
+                    const grandTotal    = Number(b.total ?? 0) + entrance + dmg;
                     const outstanding   = Math.max(0, grandTotal - Number(b.paidAmount ?? 0));
                     return (
                       <>
@@ -850,6 +857,9 @@ export default function MyBookings() {
                           <span className="ml-1 text-[11px] text-slate-400">
                             {entranceFinal ? '(incl. entrance)' : '(incl. est. entrance)'}
                           </span>
+                        )}
+                        {dmg > 0 && (
+                          <span className="ml-1 text-[11px] text-rose-600">(incl. damages)</span>
                         )}
                         {b.promoCode && Number(b.discount) > 0 && (
                           <span className="ml-2 text-xs text-emerald-600 font-medium">-₱{Number(b.discount).toLocaleString()}</span>
@@ -981,7 +991,8 @@ export default function MyBookings() {
               {(() => {
                 const entrance      = effectiveEntrance(selected);
                 const entranceFinal = entranceIsFinal(selected);
-                const grandTotal    = Number(selected.total ?? 0) + entrance;
+                const damages       = Number(selected.damagesTotal ?? 0);
+                const grandTotal    = Number(selected.total ?? 0) + entrance + damages;
                 const paid          = Number(selected.paidAmount ?? 0);
                 const outstanding   = Math.max(0, grandTotal - paid);
                 const rows = [
@@ -1002,6 +1013,9 @@ export default function MyBookings() {
                     entranceFinal ? "Entrance Fee" : "Entrance Fee (est. · gate)",
                     `₱${entrance.toLocaleString()}`,
                   ]);
+                }
+                if (damages > 0) {
+                  rows.push(["Damage Charges", `₱${damages.toLocaleString()}`]);
                 }
                 rows.push(["Grand Total", `₱${grandTotal.toLocaleString()}`]);
                 // Only show "Reservation Fee Paid" when money actually cleared
@@ -1042,6 +1056,33 @@ export default function MyBookings() {
                 <div className="flex justify-between gap-4">
                   <span className="text-slate-500">Promo</span>
                   <span className="font-medium text-emerald-600">{selected.promoCode} (-₱{Number(selected.discount).toLocaleString()})</span>
+                </div>
+              )}
+              {/* Damage lines — each row itemized so the guest sees what
+                  they're paying for, not just a total. Settled in cash
+                  at the counter (checkout can't complete until paid). */}
+              {Array.isArray(selected.damages) && selected.damages.length > 0 && (
+                <div className="mt-2 pt-3 border-t border-slate-200">
+                  <div className="flex items-center gap-1.5 mb-2">
+                    <i className="fas fa-exclamation-triangle text-rose-600" />
+                    <span className="text-sm font-semibold text-rose-700">Damage Charges</span>
+                  </div>
+                  <ul className="space-y-1.5 text-sm">
+                    {selected.damages.map(d => (
+                      <li key={d.id} className="flex items-start justify-between gap-3 bg-rose-50 border border-rose-100 rounded px-2.5 py-1.5">
+                        <div className="flex-1 min-w-0">
+                          <p className="text-rose-900 truncate" title={d.description}>{d.description}</p>
+                          {d.photoUrl && (
+                            <a href={d.photoUrl} target="_blank" rel="noreferrer" className="inline-block mt-1">
+                              <img src={d.photoUrl} alt="Damage evidence" className="w-12 h-12 object-cover rounded border border-rose-200" />
+                            </a>
+                          )}
+                        </div>
+                        <span className="font-semibold text-rose-700 tabular-nums shrink-0">₱{Number(d.amount).toLocaleString()}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="mt-2 text-[11px] text-slate-500">Settled in cash at the counter.</p>
                 </div>
               )}
               {renderSpecialRequests(selected.specialRequests)}

@@ -217,6 +217,36 @@ export async function removeAmenity(bookingId, amenityId) {
   return res.data;
 }
 
+// ─── Booking damages (broken items, lost keys, room damage) ─────────────
+// Recorded by staff at checkout time. Each row has a description +
+// amount, flows into booking.outstanding, and blocks checkout until
+// settled in cash. Photo evidence is optional (upload via /api/upload
+// with folder:'damages' first, then pass the secure_url as photoUrl).
+
+export async function addDamage(bookingId, { description, amount, photoUrl = null }) {
+  const res = await api.post(`/api/admin/bookings/${bookingId}/damages`, {
+    description,
+    amount,
+    photo_url: photoUrl,
+  });
+  return res.data;
+}
+
+export async function updateDamage(bookingId, damageId, payload) {
+  // payload may contain description, amount, photoUrl (any subset).
+  const body = {};
+  if (payload.description !== undefined) body.description = payload.description;
+  if (payload.amount !== undefined)      body.amount      = payload.amount;
+  if (payload.photoUrl !== undefined)    body.photo_url   = payload.photoUrl;
+  const res = await api.patch(`/api/admin/bookings/${bookingId}/damages/${damageId}`, body);
+  return res.data;
+}
+
+export async function removeDamage(bookingId, damageId) {
+  const res = await api.delete(`/api/admin/bookings/${bookingId}/damages/${damageId}`);
+  return res.data;
+}
+
 // GET /api/admin/addons/availability
 // Add-on pool tracking is GLOBAL, not windowed — the resort's physical
 // stock is shared across every active booking (Pending / Confirmed /

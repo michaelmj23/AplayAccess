@@ -18,6 +18,9 @@ import {
   createExtension,
   extendReservation,
   cancelExtension,
+  addDamage,
+  updateDamage,
+  removeDamage,
 } from '../../lib/frontdeskApi';
 import { api } from '../../lib/api';
 import { applyPromoToBooking } from '../../lib/adminApi';
@@ -254,6 +257,16 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
   // Inline qty editor state for an existing amenity row:
   //   { id: <amenityId>, qty: <staged qty>, max: <catalog max_qty> }
   const [editingAmenity,   setEditingAmenity]   = useState(null);
+  // Damage form state. `addingDamage` = null when hidden, otherwise
+  // an in-progress form object { description, amount, photoUrl,
+  // photoUploading }. `editingDamage` = { id, description, amount,
+  // photoUrl, photoUploading } mirrors the inline edit pattern used
+  // for amenities. `damageLoading` is the single busy flag covering
+  // add/edit/remove so the UI can disable all actions during a
+  // mutation.
+  const [addingDamage,     setAddingDamage]     = useState(null);
+  const [editingDamage,    setEditingDamage]    = useState(null);
+  const [damageLoading,    setDamageLoading]    = useState(false);
   const [receiptLoading,   setReceiptLoading]   = useState(false);
   const [guestEdit,        setGuestEdit]        = useState(false);
   // Member list in the group panel is capped at 3 by default so a 6-room
@@ -790,6 +803,99 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
     } finally { setAmenityLoading(false); }
   }
 
+  // ─── Damage handlers ───────────────────────────────────────────────────
+  // Add / edit / remove a damage line against this booking. Backend
+  // recomputes outstanding + fully_paid; we splice the response back
+  // into local state so the drawer updates without a full refresh.
+  // Photo upload goes through /api/upload (folder:'damages') and the
+  // secure_url rides along as photo_url.
+  async function uploadDamagePhoto(file) {
+    const fd = new FormData();
+    fd.append('file', file);
+    fd.append('folder', 'damages');
+    const res = await api.post('/api/upload', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+    return res.data?.url || null;
+  }
+
+  async function handleAddDamage() {
+    if (!addingDamage?.description?.trim() || !(Number(addingDamage.amount) > 0)) {
+      showToast?.('Enter a description and an amount greater than 0.', 'error');
+      return;
+    }
+    setDamageLoading(true);
+    try {
+      const res = await addDamage(booking.bookingId, {
+        description: addingDamage.description.trim(),
+        amount: Number(addingDamage.amount),
+        photoUrl: addingDamage.photoUrl || null,
+      });
+      const newRow = res.data;
+      const updated = {
+        ...booking,
+        damages: [...(booking.damages || []), newRow],
+        damagesTotal: res.damagesTotal != null ? Number(res.damagesTotal) : (Number(booking.damagesTotal || 0) + Number(newRow.amount)),
+        fullyPaid: (typeof res.fullyPaid === 'boolean') ? res.fullyPaid : booking.fullyPaid,
+        outstanding: (res.outstanding != null) ? Number(res.outstanding) : booking.outstanding,
+      };
+      setBooking(updated);
+      onUpdated?.(updated);
+      setAddingDamage(null);
+      showToast?.('Damage recorded.', 'success');
+    } catch (err) {
+      showToast?.(err?.response?.data?.message || 'Failed to record damage.', 'error');
+    } finally { setDamageLoading(false); }
+  }
+
+  async function handleUpdateDamage() {
+    if (!editingDamage) return;
+    if (!editingDamage.description?.trim() || !(Number(editingDamage.amount) > 0)) {
+      showToast?.('Description and amount are required.', 'error');
+      return;
+    }
+    setDamageLoading(true);
+    try {
+      const res = await updateDamage(booking.bookingId, editingDamage.id, {
+        description: editingDamage.description.trim(),
+        amount: Number(editingDamage.amount),
+        photoUrl: editingDamage.photoUrl ?? null,
+      });
+      const updatedRow = res.data;
+      const updated = {
+        ...booking,
+        damages: (booking.damages || []).map(d => d.id === updatedRow.id ? updatedRow : d),
+        damagesTotal: res.damagesTotal != null ? Number(res.damagesTotal) : booking.damagesTotal,
+        fullyPaid: (typeof res.fullyPaid === 'boolean') ? res.fullyPaid : booking.fullyPaid,
+        outstanding: (res.outstanding != null) ? Number(res.outstanding) : booking.outstanding,
+      };
+      setBooking(updated);
+      onUpdated?.(updated);
+      setEditingDamage(null);
+      showToast?.('Damage updated.', 'success');
+    } catch (err) {
+      showToast?.(err?.response?.data?.message || 'Failed to update damage.', 'error');
+    } finally { setDamageLoading(false); }
+  }
+
+  async function handleRemoveDamage(damageId) {
+    if (!window.confirm('Remove this damage line? The amount will be deducted from the outstanding balance.')) return;
+    setDamageLoading(true);
+    try {
+      const res = await removeDamage(booking.bookingId, damageId);
+      const updated = {
+        ...booking,
+        damages: (booking.damages || []).filter(d => d.id !== damageId),
+        damagesTotal: res.damagesTotal != null ? Number(res.damagesTotal) : Math.max(0, Number(booking.damagesTotal || 0)),
+        fullyPaid: (typeof res.fullyPaid === 'boolean') ? res.fullyPaid : booking.fullyPaid,
+        outstanding: (res.outstanding != null) ? Number(res.outstanding) : booking.outstanding,
+      };
+      setBooking(updated);
+      onUpdated?.(updated);
+      showToast?.('Damage removed.', 'success');
+    } catch (err) {
+      showToast?.(err?.response?.data?.message || 'Failed to remove damage.', 'error');
+    } finally { setDamageLoading(false); }
+  }
+
   async function handleDownloadReceipt() {
     setReceiptLoading(true);
     try {
@@ -1047,7 +1153,8 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
             {(() => {
               const { amount: entranceAmount } = entranceFeeForBooking(booking, entranceRates);
               const extensions = Number(booking.extensionsTotal ?? 0);
-              const grand = Number(booking.total ?? 0) + entranceAmount + extensions;
+              const damages    = Number(booking.damagesTotal ?? 0);
+              const grand = Number(booking.total ?? 0) + entranceAmount + extensions + damages;
               const paid = Number(booking.paidAmount ?? booking.reservationFee ?? 0);
               const balance = Math.max(0, grand - paid);
               const groupGrand = (Number(booking.groupSize ?? 1) > 1 && Array.isArray(booking.groupSiblings))
@@ -1075,6 +1182,15 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
                           Stay extensions
                         </span>
                         <span className="font-medium tabular-nums text-violet-700">+{fmtMoney(extensions)}</span>
+                      </div>
+                    )}
+                    {damages > 0 && (
+                      <div className="flex justify-between">
+                        <span className="text-slate-600 flex items-center gap-1">
+                          <i className="fas fa-exclamation-triangle text-rose-500 text-[10px]"></i>
+                          Damages
+                        </span>
+                        <span className="font-medium tabular-nums text-rose-700">+{fmtMoney(damages)}</span>
                       </div>
                     )}
                     <div className="flex justify-between border-t border-slate-200 pt-1.5 mt-1">
@@ -2209,6 +2325,240 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
               );
             })()}
           </div>
+
+          {/* ─── Damages ──────────────────────────────────────────────── */}
+          {/* Damage charges recorded at checkout (broken items, lost keys,
+              room damage). Each row adds to the booking's outstanding and
+              blocks checkout until collected in cash. Only mutable while
+              the booking isn't Completed or Cancelled; Completed shows the
+              lines read-only on the receipt. */}
+          {!['Cancelled'].includes(booking.status) && (
+            <div className="mb-4">
+              <div className="flex items-center justify-between mb-2">
+                <p className="text-xs font-semibold text-slate-500 uppercase">
+                  Damages
+                  {(booking.damagesTotal || 0) > 0 && (
+                    <span className="ml-2 inline-flex items-center gap-1 text-[11px] font-bold text-rose-700 bg-rose-100 border border-rose-200 rounded px-1.5 py-0.5">
+                      <i className="fas fa-exclamation-triangle" aria-hidden="true" /> {fmtMoney(booking.damagesTotal)}
+                    </span>
+                  )}
+                </p>
+              </div>
+
+              {/* Existing damage rows */}
+              {(booking.damages?.length ?? 0) === 0 ? (
+                <p className="text-xs text-slate-600 mb-2">No damages recorded.</p>
+              ) : (
+                <div className="space-y-2 mb-2">
+                  {booking.damages.map(d => {
+                    const isEditing = editingDamage?.id === d.id;
+                    const canEdit = !['Completed', 'Cancelled'].includes(booking.status);
+                    if (isEditing) {
+                      return (
+                        <div key={d.id} className="rounded border border-rose-200 bg-rose-50 p-3 space-y-2">
+                          <input
+                            type="text"
+                            className="w-full border border-slate-300 rounded px-2 py-1.5 text-sm bg-white"
+                            placeholder="Description (e.g. Broken lamp, lost key)"
+                            value={editingDamage.description}
+                            onChange={e => setEditingDamage(s => ({ ...s, description: e.target.value }))}
+                            maxLength={500}
+                            autoFocus
+                          />
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs text-slate-600">₱</span>
+                            <input
+                              type="number"
+                              inputMode="decimal"
+                              min={1}
+                              max={100000}
+                              step="0.01"
+                              className="w-28 border border-slate-300 rounded px-2 py-1.5 text-sm bg-white tabular-nums"
+                              value={editingDamage.amount}
+                              onChange={e => setEditingDamage(s => ({ ...s, amount: e.target.value }))}
+                            />
+                            <label className="inline-flex items-center gap-1 text-xs text-slate-600 cursor-pointer ml-auto">
+                              <i className="fas fa-camera" aria-hidden="true" />
+                              <span>{editingDamage.photoUrl ? 'Replace photo' : 'Add photo'}</span>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                className="hidden"
+                                onChange={async e => {
+                                  const file = e.target.files?.[0];
+                                  if (!file) return;
+                                  setEditingDamage(s => ({ ...s, photoUploading: true }));
+                                  try {
+                                    const url = await uploadDamagePhoto(file);
+                                    setEditingDamage(s => ({ ...s, photoUrl: url, photoUploading: false }));
+                                  } catch {
+                                    setEditingDamage(s => ({ ...s, photoUploading: false }));
+                                    showToast?.('Photo upload failed.', 'error');
+                                  }
+                                }}
+                              />
+                            </label>
+                          </div>
+                          {editingDamage.photoUploading && <p className="text-[11px] text-slate-500">Uploading photo…</p>}
+                          {editingDamage.photoUrl && (
+                            <div className="flex items-center gap-2">
+                              <img src={editingDamage.photoUrl} alt="Damage evidence" className="w-16 h-16 object-cover rounded border border-slate-200" />
+                              <button
+                                type="button"
+                                onClick={() => setEditingDamage(s => ({ ...s, photoUrl: null }))}
+                                className="text-xs text-rose-600 hover:underline"
+                              >
+                                Remove photo
+                              </button>
+                            </div>
+                          )}
+                          <div className="flex justify-end gap-2 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => setEditingDamage(null)}
+                              disabled={damageLoading}
+                              className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-50 disabled:opacity-40"
+                            >Cancel</button>
+                            <button
+                              type="button"
+                              onClick={handleUpdateDamage}
+                              disabled={damageLoading || editingDamage.photoUploading}
+                              className="px-3 py-1.5 text-xs font-semibold text-white bg-rose-600 rounded hover:bg-rose-700 disabled:opacity-40"
+                            >{damageLoading ? 'Saving…' : 'Save'}</button>
+                          </div>
+                        </div>
+                      );
+                    }
+                    return (
+                      <div key={d.id} className="flex items-start gap-2 rounded border border-rose-200 bg-rose-50 px-3 py-2">
+                        <i className="fas fa-exclamation-triangle text-rose-600 mt-0.5" aria-hidden="true" />
+                        <div className="flex-1 min-w-0">
+                          <p className="text-sm text-rose-900 truncate" title={d.description}>{d.description}</p>
+                          <p className="text-[11px] text-rose-600">
+                            {d.recordedBy || 'Staff'} · {d.recordedAt || ''}
+                          </p>
+                          {d.photoUrl && (
+                            <a href={d.photoUrl} target="_blank" rel="noreferrer" className="inline-block mt-1">
+                              <img src={d.photoUrl} alt="Damage evidence" className="w-14 h-14 object-cover rounded border border-rose-200" />
+                            </a>
+                          )}
+                        </div>
+                        <span className="text-sm font-bold text-rose-700 tabular-nums">{fmtMoney(Number(d.amount))}</span>
+                        {canEdit && (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setEditingDamage({ id: d.id, description: d.description, amount: d.amount, photoUrl: d.photoUrl || null })}
+                              disabled={damageLoading}
+                              className="w-7 h-7 inline-flex items-center justify-center rounded text-slate-600 hover:bg-white disabled:opacity-40"
+                              aria-label="Edit damage"
+                              title="Edit"
+                            ><i className="fas fa-pen text-xs" aria-hidden="true" /></button>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveDamage(d.id)}
+                              disabled={damageLoading}
+                              className="w-7 h-7 inline-flex items-center justify-center rounded text-rose-600 hover:bg-white disabled:opacity-40"
+                              aria-label="Remove damage"
+                              title="Remove"
+                            ><i className="fas fa-times text-xs" aria-hidden="true" /></button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Add damage form / button */}
+              {!['Completed', 'Cancelled'].includes(booking.status) && (
+                addingDamage ? (
+                  <div className="rounded border border-rose-200 bg-rose-50 p-3 space-y-2">
+                    <input
+                      type="text"
+                      className="w-full border border-slate-300 rounded px-2 py-1.5 text-sm bg-white"
+                      placeholder="Description (e.g. Broken lamp, lost key)"
+                      value={addingDamage.description}
+                      onChange={e => setAddingDamage(s => ({ ...s, description: e.target.value }))}
+                      maxLength={500}
+                      autoFocus
+                    />
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs text-slate-600">₱</span>
+                      <input
+                        type="number"
+                        inputMode="decimal"
+                        min={1}
+                        max={100000}
+                        step="0.01"
+                        className="w-28 border border-slate-300 rounded px-2 py-1.5 text-sm bg-white tabular-nums"
+                        placeholder="0.00"
+                        value={addingDamage.amount}
+                        onChange={e => setAddingDamage(s => ({ ...s, amount: e.target.value }))}
+                      />
+                      <label className="inline-flex items-center gap-1 text-xs text-slate-600 cursor-pointer ml-auto">
+                        <i className="fas fa-camera" aria-hidden="true" />
+                        <span>{addingDamage.photoUrl ? 'Replace photo' : 'Add photo (optional)'}</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={async e => {
+                            const file = e.target.files?.[0];
+                            if (!file) return;
+                            setAddingDamage(s => ({ ...s, photoUploading: true }));
+                            try {
+                              const url = await uploadDamagePhoto(file);
+                              setAddingDamage(s => ({ ...s, photoUrl: url, photoUploading: false }));
+                            } catch {
+                              setAddingDamage(s => ({ ...s, photoUploading: false }));
+                              showToast?.('Photo upload failed.', 'error');
+                            }
+                          }}
+                        />
+                      </label>
+                    </div>
+                    {addingDamage.photoUploading && <p className="text-[11px] text-slate-500">Uploading photo…</p>}
+                    {addingDamage.photoUrl && (
+                      <div className="flex items-center gap-2">
+                        <img src={addingDamage.photoUrl} alt="Damage evidence" className="w-16 h-16 object-cover rounded border border-slate-200" />
+                        <button
+                          type="button"
+                          onClick={() => setAddingDamage(s => ({ ...s, photoUrl: null }))}
+                          className="text-xs text-rose-600 hover:underline"
+                        >Remove photo</button>
+                      </div>
+                    )}
+                    <p className="text-[11px] text-rose-700 bg-white border border-rose-100 rounded px-2 py-1">
+                      Guest must settle this amount in cash before checkout can complete.
+                    </p>
+                    <div className="flex justify-end gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setAddingDamage(null)}
+                        disabled={damageLoading}
+                        className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-50 disabled:opacity-40"
+                      >Cancel</button>
+                      <button
+                        type="button"
+                        onClick={handleAddDamage}
+                        disabled={damageLoading || addingDamage.photoUploading}
+                        className="px-3 py-1.5 text-xs font-semibold text-white bg-rose-600 rounded hover:bg-rose-700 disabled:opacity-40"
+                      >{damageLoading ? 'Recording…' : 'Record damage'}</button>
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setAddingDamage({ description: '', amount: '', photoUrl: null, photoUploading: false })}
+                    className="text-xs text-rose-700 hover:text-rose-800 inline-flex items-center gap-1 px-1 py-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 rounded"
+                  >
+                    <i className="fas fa-exclamation-triangle" aria-hidden="true" /> Record damage
+                  </button>
+                )
+              )}
+            </div>
+          )}
 
           {/* Transfer Room Picker — portaled dialog (step 1 of 2).
               Shows a target-room dropdown on top of the booking modal.

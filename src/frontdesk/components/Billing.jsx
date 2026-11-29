@@ -60,9 +60,10 @@ function collapseReservations(items) {
     const lead = sorted[0];
     const total           = sorted.reduce((s, x) => s + Number(x.total || 0), 0);
     const extensionsTotal = sorted.reduce((s, x) => s + Number(x.extensionsTotal || 0), 0);
+    const damagesTotal    = sorted.reduce((s, x) => s + Number(x.damagesTotal || 0), 0);
     const paidAmount      = sorted.reduce((s, x) => s + Number(x.paidAmount || 0), 0);
     const entranceFee     = sorted.reduce((s, x) => s + Number(x.entranceFee || 0), 0);
-    const outstanding     = Math.max(0, total + extensionsTotal + entranceFee - paidAmount);
+    const outstanding     = Math.max(0, total + extensionsTotal + damagesTotal + entranceFee - paidAmount);
     const fullyPaid       = sorted.every(x => x.fullyPaid);
     const names           = sorted.map(x => x.roomType).filter(Boolean);
     const roomDisplay     = names.length <= 2
@@ -76,7 +77,10 @@ function collapseReservations(items) {
       isGroup: true,
       groupRows: sorted,
       roomType: roomDisplay,
-      total, extensionsTotal, paidAmount, entranceFee, outstanding, fullyPaid,
+      total, extensionsTotal, damagesTotal, paidAmount, entranceFee, outstanding, fullyPaid,
+      // Flat concatenation across siblings so the drawer can render
+      // every damage row. Each row is already a plain POJO.
+      damages: sorted.flatMap(x => Array.isArray(x.damages) ? x.damages : []),
       status: topStatus,
     };
   });
@@ -203,7 +207,8 @@ function BillingDetailDrawer({ booking: b, onClose, onCollect, onDownloadReceipt
   // and falsely shows "Fully Paid" after the counter settles the Day.
   const entranceNow    = calcEntrance(b, entranceRates);
   const extensionsSum  = Number(b.extensionsTotal ?? 0);
-  const grandTotal     = Number(b.total ?? 0) + extensionsSum + entranceNow;
+  const damagesSum     = Number(b.damagesTotal ?? 0);
+  const grandTotal     = Number(b.total ?? 0) + extensionsSum + damagesSum + entranceNow;
   const paidSoFar      = Number(b.paidAmount ?? 0);
   const outstanding    = Math.max(0, grandTotal - paidSoFar);
   const balanceDue     = outstanding; // legacy alias, kept so downstream JSX reads naturally
@@ -288,6 +293,19 @@ function BillingDetailDrawer({ booking: b, onClose, onCollect, onDownloadReceipt
                       {Number(e.nights) > 1 ? ` × ${e.nights} nights` : ''}
                     </span>
                     <span>+ {fmtMoney(e.total)}</span>
+                  </div>
+                ))}
+
+                {/* Damage charges — per-row. Blocks checkout until
+                    collected in cash; see Admin\BookingController::checkOut.
+                    Editable from the BookingDetailModal. */}
+                {Array.isArray(b.damages) && b.damages.length > 0 && b.damages.map((d, i) => (
+                  <div key={`dmg-${i}`} className="flex justify-between px-4 py-2.5 border-b text-rose-700 bg-rose-50/50">
+                    <span className="flex items-center gap-1.5">
+                      <i className="fas fa-exclamation-triangle text-xs"></i>
+                      Damage — {d.description}
+                    </span>
+                    <span>+ {fmtMoney(d.amount)}</span>
                   </div>
                 ))}
 
