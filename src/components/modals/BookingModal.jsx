@@ -381,7 +381,9 @@ export default function BookingModal({ open, onClose, selectedRoom, rooms, onBoo
   // multi-night availability on this date. Keyed by roomId, the value
   // is 1-30 (30 is the hard backend cap). Null when no fetch has run.
   // Guests can't pick a check-out date that would overlap another
-  // booking because the picker's `max` attribute uses this cap.
+  // booking because the picker's `max` attribute uses this cap, and
+  // each room card renders its own max as a badge so guests see the
+  // limit BEFORE picking.
   const [maxNightsByRoom, setMaxNightsByRoom] = useState({});
   const is24NightType = bookingType === '24hr' || bookingType === '24hr-pm';
   const allSelectedRoomIds = useMemo(() => {
@@ -393,28 +395,39 @@ export default function BookingModal({ open, onClose, selectedRoom, rooms, onBoo
     return Array.from(ids);
   }, [roomId, additionalRooms]);
 
+  // Fetch max_nights for EVERY visible (non-tent) room in one batched
+  // request so each room card can show its own availability badge.
+  // Tent category is walk-in only and excluded from the online picker.
+  const allPickableRoomIds = useMemo(
+    () => rooms.filter(r => r.category !== 'tent').map(r => String(r.id)),
+    [rooms]
+  );
+
   useEffect(() => {
-    if (!visitDate || !is24NightType || allSelectedRoomIds.length === 0) {
+    if (!visitDate || !is24NightType || allPickableRoomIds.length === 0) {
       setMaxNightsByRoom({});
       return;
     }
     let cancelled = false;
-    Promise.all(
-      allSelectedRoomIds.map(rid =>
-        api.get(`/api/availability/max-nights`, {
-          params: { room_id: rid, date: visitDate, booking_type: bookingType },
-        })
-          .then(r => [rid, Number(r?.data?.data?.max_nights ?? 30)])
-          .catch(() => [rid, 30]) // on error, don't block the user
-      )
-    ).then(entries => {
-      if (cancelled) return;
-      const next = {};
-      for (const [rid, n] of entries) next[rid] = n;
-      setMaxNightsByRoom(next);
-    });
+    api.get(`/api/availability/max-nights`, {
+      params: {
+        room_ids:     allPickableRoomIds.join(','),
+        date:         visitDate,
+        booking_type: bookingType,
+      },
+    })
+      .then(r => {
+        if (cancelled) return;
+        const map = {};
+        const data = r?.data?.data ?? {};
+        for (const [rid, info] of Object.entries(data)) {
+          map[rid] = Number(info?.max_nights ?? 30);
+        }
+        setMaxNightsByRoom(map);
+      })
+      .catch(() => { if (!cancelled) setMaxNightsByRoom({}); });
     return () => { cancelled = true; };
-  }, [visitDate, bookingType, is24NightType, allSelectedRoomIds.join('|')]);
+  }, [visitDate, bookingType, is24NightType, allPickableRoomIds.join('|')]);
 
   // Minimum across all selected rooms is the effective cap for the
   // check-out picker. Fall back to 30 when nothing has loaded yet.
@@ -2130,6 +2143,31 @@ export default function BookingModal({ open, onClose, selectedRoom, rooms, onBoo
                             <i className="fas fa-users text-[10px]" aria-hidden="true"></i>
                             {r.capacity_label || `Up to ${r.capacity} guests`}
                           </p>
+                          {/* Multi-night availability badge. Only
+                              rendered for 24hr/24hr-pm (single-slot
+                              types are always 1-night) and only once
+                              the per-room fetch has landed. < 30
+                              means 'constrained'; 30 means 'no
+                              nearby bookings', not interesting enough
+                              to show. */}
+                          {is24NightType && !disabled && Number.isFinite(maxNightsByRoom[String(r.id)]) && maxNightsByRoom[String(r.id)] < 30 && (
+                            <p className={`text-[11px] mt-0.5 flex items-center gap-1 ${
+                              maxNightsByRoom[String(r.id)] >= Number(nights || 1)
+                                ? 'text-emerald-700'
+                                : 'text-amber-700'
+                            }`}>
+                              <i className={`fas ${
+                                maxNightsByRoom[String(r.id)] >= Number(nights || 1)
+                                  ? 'fa-check-circle'
+                                  : 'fa-triangle-exclamation'
+                              } text-[9px]`} aria-hidden="true"></i>
+                              {maxNightsByRoom[String(r.id)] === 0
+                                ? 'Fully booked for this slot'
+                                : maxNightsByRoom[String(r.id)] === 1
+                                  ? '1 night available'
+                                  : `Up to ${maxNightsByRoom[String(r.id)]} nights available`}
+                            </p>
+                          )}
                         </div>
                         <div className="shrink-0 text-right">
                           {disabled ? (
