@@ -555,6 +555,45 @@ export default function MyBookings() {
     }
   }, []);
 
+  // Tab close / page reload flush. Without this, closing the browser
+  // tab inside the 15s undo window kills the setTimeout before the
+  // POST fires — the guest sees "Cancelled" locally, walks away, and
+  // the server still has the booking in its old status. fetch with
+  // keepalive: true lets the request survive page teardown; we pull
+  // the XSRF cookie manually because the axios interceptor only runs
+  // in the live page lifecycle. beforeunload is also a reliable last
+  // chance to flush — React's unmount cleanup runs on route change
+  // but NOT on tab close, so we need both paths.
+  useEffect(() => {
+    const flush = () => {
+      if (pendingCancelsRef.current.size === 0) return;
+      const match = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/);
+      const xsrf  = match ? decodeURIComponent(match[1]) : '';
+      const base  = api.defaults.baseURL || '';
+      for (const id of pendingCancelsRef.current.keys()) {
+        try {
+          fetch(`${base}/api/bookings/${id}/cancel`, {
+            method:      'PATCH',
+            credentials: 'include',
+            keepalive:   true,
+            headers: {
+              'X-XSRF-TOKEN':     xsrf,
+              'Accept':           'application/json',
+              'X-Requested-With': 'XMLHttpRequest',
+            },
+          });
+        } catch { /* best-effort — nothing we can do if the browser rejects */ }
+      }
+      pendingCancelsRef.current.clear();
+    };
+    window.addEventListener('beforeunload', flush);
+    window.addEventListener('pagehide',     flush); // Safari / iOS
+    return () => {
+      window.removeEventListener('beforeunload', flush);
+      window.removeEventListener('pagehide',     flush);
+    };
+  }, []);
+
   async function handleDownloadReceipt(b) {
     setDownloadingId(b.bookingId);
     try {
@@ -1116,6 +1155,13 @@ export default function MyBookings() {
             nights:       (prior.bookingType === '24hr' || prior.bookingType === '24hr-pm')
                             ? Math.max(1, Number(prior.nights || 1)) : 1,
             ...(prior.assignedUnit != null ? { assigned_unit: Number(prior.assignedUnit) } : {}),
+            // Flags this call as an Undo so the server (a) skips the
+            // "already changed once" refusal when reschedule_count is
+            // already 1 and (b) decrements the counter so the guest
+            // keeps their one allowed future change. Only honored
+            // when the booking was rescheduled within the last 30s —
+            // see BookingController::reschedule for the window check.
+            is_undo: true,
           } : null;
 
           showToast(
