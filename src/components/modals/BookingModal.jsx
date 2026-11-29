@@ -2333,6 +2333,47 @@ export default function BookingModal({ open, onClose, selectedRoom, rooms, onBoo
                           </div>
                         </div>
                       )}
+
+                      {/* Unit picker — rendered directly under the
+                          SELECTED card so it reads as part of the same
+                          decision instead of a lone chip row at the
+                          bottom of the modal. Only shown when the room
+                          is multi-unit and per-unit availability has
+                          loaded. 'Any available' is the default pick
+                          — backend auto-assigns the lowest free unit. */}
+                      {selected && Number(r.quantity ?? 1) > 1 && primaryUnitAvail.length > 0 && (
+                        <div className="mt-2 rounded-lg bg-indigo-50 border border-indigo-200 px-3 py-2">
+                          <p className="text-xs font-semibold text-indigo-900 mb-1.5">
+                            <i className="fas fa-key mr-1" aria-hidden="true"></i>
+                            Pick a {r.category === 'cottage' ? 'cottage' : r.category === 'pavilion' ? 'pavilion' : 'unit'}
+                            <span className="ml-1 font-normal text-indigo-700/70">(or leave to us)</span>
+                          </p>
+                          <div className="flex flex-wrap gap-1.5">
+                            <button type="button"
+                              onClick={() => setPrimaryUnit(null)}
+                              className={`text-xs px-2.5 py-1 rounded-full border transition-colors ${
+                                primaryUnit === null
+                                  ? 'border-indigo-500 bg-white text-indigo-800 font-semibold'
+                                  : 'border-indigo-200 bg-white/70 text-indigo-700 hover:border-indigo-400'
+                              }`}>Any available</button>
+                            {primaryUnitAvail.map(u => (
+                              <button key={u.index} type="button"
+                                disabled={!u.available}
+                                onClick={() => setPrimaryUnit(u.index)}
+                                className={`text-xs px-2.5 py-1 rounded-full border transition-colors ${
+                                  primaryUnit === u.index
+                                    ? 'border-indigo-500 bg-white text-indigo-800 font-semibold'
+                                    : u.available
+                                      ? 'border-indigo-200 bg-white/70 text-indigo-700 hover:border-indigo-400'
+                                      : 'border-slate-200 bg-slate-50 text-slate-400 line-through cursor-not-allowed'
+                                }`}>
+                                {u.label}
+                                {!u.available && <span className="ml-1 text-[9px]">booked</span>}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                       </div>
                     );
                   };
@@ -2463,46 +2504,6 @@ export default function BookingModal({ open, onClose, selectedRoom, rooms, onBoo
                   of that was pure duplication. Users remove a
                   sibling by tapping its (Added) card again — the
                   onSelect handler toggles it off. */}
-
-              {/* Unit picker — only renders for multi-unit rooms. Lets
-                  the guest pick a specific physical cottage/pavilion
-                  (e.g. "Sunrise" vs "Sunset") instead of taking a pool
-                  assignment. "Any" leaves it to the backend auto-pick. */}
-              {Number(selectedRoomObj?.quantity ?? 1) > 1 && primaryUnitAvail.length > 0 && (
-                <div className="md:col-span-2">
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    <i className="fas fa-key mr-1.5 text-indigo-500" aria-hidden="true"></i>
-                    Pick a {selectedRoomObj?.category === 'cottage' ? 'cottage' : selectedRoomObj?.category === 'pavilion' ? 'pavilion' : 'unit'}
-                    <span className="text-gray-500 font-normal text-xs"> (or leave to us)</span>
-                  </label>
-                  <div className="flex flex-wrap gap-1.5">
-                    <button type="button"
-                      onClick={() => setPrimaryUnit(null)}
-                      className={`text-xs px-3 py-1.5 rounded-full border transition-colors ${
-                        primaryUnit === null
-                          ? 'border-indigo-500 bg-indigo-50 text-indigo-800 font-semibold'
-                          : 'border-slate-200 bg-white text-slate-600 hover:border-indigo-300'
-                      }`}>
-                      Any available
-                    </button>
-                    {primaryUnitAvail.map(u => (
-                      <button key={u.index} type="button"
-                        disabled={!u.available}
-                        onClick={() => setPrimaryUnit(u.index)}
-                        className={`text-xs px-3 py-1.5 rounded-full border transition-colors ${
-                          primaryUnit === u.index
-                            ? 'border-indigo-500 bg-indigo-50 text-indigo-800 font-semibold'
-                            : u.available
-                              ? 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300'
-                              : 'border-slate-200 bg-slate-50 text-slate-400 line-through cursor-not-allowed'
-                        }`}>
-                        {u.label}
-                        {!u.available && <span className="ml-1 text-[9px]">booked</span>}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
 
               {/* Optional add-ons for this room — only renders when the
                   selected room actually has any. Backend verifies the
