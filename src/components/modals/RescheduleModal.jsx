@@ -100,6 +100,10 @@ export default function RescheduleModal({
   const [slot, setSlot]             = useState("day");
   const [nights, setNights]         = useState(1);
   const [targetRoomId, setTargetRoomId] = useState(null);
+  // Specific unit on the TARGET room. null = "any available" — backend
+  // auto-picks lowest free. Resets whenever the target room changes.
+  const [targetUnit, setTargetUnit] = useState(null);
+  const [targetUnitAvail, setTargetUnitAvail] = useState([]);
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError]           = useState("");
@@ -132,8 +136,46 @@ export default function RescheduleModal({
     }
 
     setTargetRoomId(booking.roomId ?? null);
+    // Seed with the booking's own assigned unit so the current pick is
+    // reflected as the default on open; a later target-room change
+    // resets this (see effect below).
+    setTargetUnit(Number(booking.assignedUnit ?? 0) > 0 ? Number(booking.assignedUnit) : null);
     setError("");
   }, [open, booking, staffMode, mode]);
+
+  // Reset target unit whenever the target room swaps — a unit label on
+  // Cottage A doesn't mean anything on Pavilion B.
+  useEffect(() => {
+    if (!open || !booking) return;
+    if (Number(targetRoomId) !== Number(booking.roomId)) setTargetUnit(null);
+  }, [targetRoomId, open, booking]);
+
+  // Fetch per-unit availability for the target room when it's multi-
+  // unit AND we have date/slot. Uses /api/availability (same endpoint
+  // as BookingModal); excludes this booking server-side via
+  // except_booking_id is not needed here — the overlap predicate is
+  // the same and only reads the destination row set.
+  useEffect(() => {
+    if (!open || !date || !slot || !targetRoomId) {
+      setTargetUnitAvail([]);
+      return;
+    }
+    const picked = rooms.find(r => Number(r.id) === Number(targetRoomId));
+    if (!picked || Number(picked.quantity ?? 1) <= 1) {
+      setTargetUnitAvail([]);
+      return;
+    }
+    let cancelled = false;
+    const params = new URLSearchParams({ date, booking_type: slot });
+    api.get(`/api/availability?${params}`)
+      .then(r => {
+        if (cancelled) return;
+        const row = (r?.data?.data ?? []).find(x => Number(x.id) === Number(targetRoomId));
+        setTargetUnitAvail(Array.isArray(row?.units) ? row.units : []);
+      })
+      .catch(() => { if (!cancelled) setTargetUnitAvail([]); });
+    return () => { cancelled = true; };
+  }, [open, date, slot, targetRoomId, rooms]);
 
   // Clamp nights back to 1 whenever the slot leaves 24hr/24hr-pm —
   // Day/Night bookings are single-window only and the backend rejects
@@ -307,9 +349,15 @@ export default function RescheduleModal({
     const sameSlot   = slot === normalisedBookingSlot;
     const sameDate   = booking?.checkIn && date === String(booking.checkIn).slice(0, 10);
     const sameNights = Number(nights) === Math.max(1, Number(booking?.nights ?? 1));
-    if (sameRoom && sameSlot && sameDate && sameNights) return false;
+    // A unit-only change on the same room is still a valid change —
+    // staff wants this for 'move John from A to C'. Only treat as a
+    // no-op when every dimension matches, including the unit.
+    const sameUnit = (targetUnit == null)
+      ? true
+      : Number(targetUnit) === Number(booking?.assignedUnit);
+    if (sameRoom && sameSlot && sameDate && sameNights && sameUnit) return false;
     return true;
-  }, [targetRoom, date, slot, nights, delta, targetRoomId, booking, staffMode]);
+  }, [targetRoom, date, slot, nights, delta, targetRoomId, targetUnit, booking, staffMode]);
 
   async function handleConfirm() {
     if (!canSubmit || submitting || !booking) return;
@@ -322,6 +370,7 @@ export default function RescheduleModal({
         booking_type: slot,
         nights:       (slot === "24hr" || slot === "24hr-pm") ? Math.max(1, Number(nights)) : 1,
       };
+      if (targetUnit != null) payload.assigned_unit = Number(targetUnit);
       const res = staffMode
         ? await staffRescheduleBooking(booking.bookingId, payload)
         : await rescheduleBooking(booking.bookingId, payload);
@@ -495,6 +544,55 @@ export default function RescheduleModal({
             </ul>
           )}
         </div>
+        )}
+
+        {/* Unit picker — multi-unit target room only. Rendered above
+            the Preview card so the chosen cottage shows in the
+            preview immediately. 'Any available' = backend auto-pick. */}
+        {targetRoom && Number(targetRoom.quantity ?? 1) > 1 && targetUnitAvail.length > 0 && (
+          <div className="mb-3 rounded-lg border border-indigo-200 bg-indigo-50 p-3">
+            <p className="text-xs font-semibold text-indigo-900 mb-1.5">
+              <i className="fas fa-key mr-1" aria-hidden="true"></i>
+              Pick a {targetRoom.category === 'cottage' ? 'cottage' : targetRoom.category === 'pavilion' ? 'pavilion' : 'unit'}
+              <span className="ml-1 font-normal text-indigo-700/70">
+                (or leave {staffMode ? 'auto' : 'to us'})
+              </span>
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              <button type="button"
+                onClick={() => setTargetUnit(null)}
+                className={`text-xs px-2.5 py-1 rounded-full border transition-colors ${
+                  targetUnit === null
+                    ? 'border-indigo-500 bg-white text-indigo-800 font-semibold'
+                    : 'border-indigo-200 bg-white/70 text-indigo-700 hover:border-indigo-400'
+                }`}>Any available</button>
+              {targetUnitAvail.map(u => {
+                // The booking's CURRENT unit on its CURRENT room is
+                // always considered free to the user — they already
+                // have it reserved. Backend's except_booking_id scope
+                // on takenUnitsInWindow ensures the server agrees.
+                const isSelfSlot = Number(targetRoomId) === Number(booking?.roomId)
+                  && Number(u.index) === Number(booking?.assignedUnit);
+                const available = u.available || isSelfSlot;
+                return (
+                  <button key={u.index} type="button"
+                    disabled={!available}
+                    onClick={() => setTargetUnit(u.index)}
+                    className={`text-xs px-2.5 py-1 rounded-full border transition-colors ${
+                      targetUnit === u.index
+                        ? 'border-indigo-500 bg-white text-indigo-800 font-semibold'
+                        : available
+                          ? 'border-indigo-200 bg-white/70 text-indigo-700 hover:border-indigo-400'
+                          : 'border-slate-200 bg-slate-50 text-slate-400 line-through cursor-not-allowed'
+                    }`}>
+                    {u.label}
+                    {isSelfSlot && <span className="ml-1 text-[9px] text-indigo-500">current</span>}
+                    {!available && !isSelfSlot && <span className="ml-1 text-[9px]">booked</span>}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         )}
 
         {/* Preview */}
