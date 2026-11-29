@@ -97,7 +97,12 @@ export default function SuccessModal({ open, onClose, booking = null, guestMode:
             ) : (
               <div className="flex justify-between">
                 <span className="text-gray-600">Room</span>
-                <span className="font-medium text-gray-900">{booking.roomType}</span>
+                <span className="font-medium text-gray-900">
+                  {booking.roomType}
+                  {booking.unitLabel && (
+                    <span className="ml-1 text-indigo-700"> · {booking.unitLabel}</span>
+                  )}
+                </span>
               </div>
             )}
             <div className="flex justify-between">

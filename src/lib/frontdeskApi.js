@@ -260,9 +260,14 @@ export async function reassignBookingUnit(bookingId, unitNumber) {
   return res.data;
 }
 
-// PATCH /api/admin/bookings/{id}/transfer-room — move a Checked In booking to another room
-export async function transferRoom(bookingId, roomId) {
-  const res = await api.patch(`/api/admin/bookings/${bookingId}/transfer-room`, { room_id: roomId });
+// PATCH /api/admin/bookings/{id}/transfer-room — move a Checked In
+// booking to another room. assigned_unit optional: staff can pick a
+// specific unit on the target room; null lets backend auto-pick the
+// lowest free one.
+export async function transferRoom(bookingId, roomId, assignedUnit = null) {
+  const body = { room_id: roomId };
+  if (assignedUnit != null) body.assigned_unit = Number(assignedUnit);
+  const res = await api.patch(`/api/admin/bookings/${bookingId}/transfer-room`, body);
   return res.data;
 }
 

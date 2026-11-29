@@ -278,6 +278,9 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
   const [reassignBusy,     setReassignBusy]     = useState(false);
   const [reassignError,    setReassignError]    = useState('');
   const [transferRoomId,   setTransferRoomId]   = useState('');
+  // Specific unit on the transfer target. null = auto-assign lowest
+  // free. Resets whenever the target room swaps.
+  const [transferUnit,     setTransferUnit]     = useState(null);
   const [transferring,     setTransferring]     = useState(false);
   // Separate confirm-modal step for transfers. Staff first pick a room
   // in the inline panel, then a confirmation modal shows the rate
@@ -329,6 +332,7 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
       if (e.key === 'Escape' && !transferring) {
         setTransferOpen(false);
         setTransferRoomId('');
+      setTransferUnit(null);
       }
     }
     window.addEventListener('keydown', onKey);
@@ -865,7 +869,7 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
     if (!transferRoomId) return;
     setTransferring(true);
     try {
-      const res = await transferRoom(booking.bookingId, Number(transferRoomId));
+      const res = await transferRoom(booking.bookingId, Number(transferRoomId), transferUnit);
       const newRoomName = rooms.find(r => String(r.id) === String(transferRoomId))?.name ?? res.room_name;
       const delta = Number(res.balance_change ?? 0);
       // Propagate the new total + rate into the modal so billing
@@ -878,6 +882,7 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
       setTransferOpen(false);
       setTransferConfirmOpen(false);
       setTransferRoomId('');
+      setTransferUnit(null);
       const toastMsg = delta > 0
         ? `Transferred to ${newRoomName}. +₱${delta.toLocaleString('en-PH', { minimumFractionDigits: 2 })} due at counter.`
         : `Guest transferred to ${newRoomName}.`;
@@ -2275,7 +2280,9 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
                   );
                 }
                 return (
-                  <select value={transferRoomId} onChange={e => setTransferRoomId(e.target.value)}
+                  <>
+                  <select value={transferRoomId}
+                    onChange={e => { setTransferRoomId(e.target.value); setTransferUnit(null); }}
                     aria-label="Transfer to room"
                     className="w-full border border-violet-200 rounded-lg px-3 py-2 text-sm mb-3 focus:outline-none focus:ring-2 focus:ring-violet-400 bg-white">
                     <option value="">Select a room...</option>
@@ -2289,6 +2296,58 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
                       );
                     })}
                   </select>
+                  {/* Unit chip row — multi-unit target rooms only.
+                      Any = auto-pick lowest free. Chips render by
+                      position; unavailable ones disabled + line-
+                      through. */}
+                  {(() => {
+                    const target = available.find(r => String(r.id) === String(transferRoomId));
+                    const qty    = Number(target?.quantity ?? 1);
+                    if (!target || qty <= 1) return null;
+                    const labels = Array.isArray(target.unit_labels) ? target.unit_labels : [];
+                    const takenSet = new Set();
+                    (bookings ?? []).forEach(b => {
+                      if (Number(b.roomId) !== Number(target.id)) return;
+                      if (!b.assignedUnit) return;
+                      if (['Cancelled', 'Completed', 'No-Show'].includes(b.status)) return;
+                      takenSet.add(Number(b.assignedUnit));
+                    });
+                    return (
+                      <div className="mb-3 rounded-lg bg-indigo-50 border border-indigo-200 px-3 py-2">
+                        <p className="text-xs font-semibold text-indigo-900 mb-1.5">
+                          <i className="fas fa-key mr-1" aria-hidden="true"></i>
+                          Specific unit <span className="font-normal text-indigo-700/70">(or Any for auto)</span>
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          <button type="button"
+                            onClick={() => setTransferUnit(null)}
+                            className={`text-xs px-2.5 py-1 rounded-full border transition-colors ${
+                              transferUnit === null
+                                ? 'border-indigo-500 bg-white text-indigo-800 font-semibold'
+                                : 'border-indigo-200 bg-white/70 text-indigo-700 hover:border-indigo-400'
+                            }`}>Any</button>
+                          {Array.from({ length: qty }, (_, i) => {
+                            const unit  = i + 1;
+                            const label = labels[i] && String(labels[i]).trim() ? String(labels[i]) : `Unit ${unit}`;
+                            const taken = takenSet.has(unit);
+                            return (
+                              <button key={unit} type="button"
+                                disabled={taken}
+                                onClick={() => setTransferUnit(unit)}
+                                className={`text-xs px-2.5 py-1 rounded-full border transition-colors ${
+                                  transferUnit === unit
+                                    ? 'border-indigo-500 bg-white text-indigo-800 font-semibold'
+                                    : taken
+                                      ? 'border-slate-200 bg-slate-50 text-slate-400 line-through cursor-not-allowed'
+                                      : 'border-indigo-200 bg-white/70 text-indigo-700 hover:border-indigo-400'
+                                }`}>{label}</button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })()}
+                  </>
                 );
               })()}
               <div className="flex gap-2">

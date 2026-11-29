@@ -1233,6 +1233,12 @@ export default function BookingModal({ open, onClose, selectedRoom, rooms, onBoo
       bookingResultRef.current = {
         roomType:      roomNames.join(', '),
         roomNames,
+        // Unit label from the backend create response — only present
+        // when the booking landed on a multi-unit room; shown on the
+        // SuccessModal so the guest knows which specific cottage
+        // they got. Multi-room bookings omit this (each sibling has
+        // its own unit; surfacing one would be misleading).
+        unitLabel:     isMulti ? null : (result?.unit_label ?? null),
         checkIn:       fmtDT(raw.check_in),
         checkOut:      fmtDT(raw.check_out),
         guests:        raw.guests,
