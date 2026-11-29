@@ -254,12 +254,28 @@ function ReviewModalContent({ booking, onClose, onSubmitted }) {
     setError("");
     setSaving(true);
     try {
+      let saved;
       if (editing) {
-        await updateReview(booking.review.id, { rating, comment });
+        const res = await updateReview(booking.review.id, { rating, comment });
+        saved = { id: booking.review.id, ...res?.data, rating, comment };
       } else {
-        await submitReview({ booking_id: booking.bookingId, rating, comment });
+        // Capture the server-assigned id + createdAt from the create
+        // response. Without this the parent falls back to id=undefined
+        // and the "Edit review" PATCH call fires against
+        // /api/reviews/undefined and 404s within the same session —
+        // only a refresh (which re-fetches review.id via getBookings)
+        // would recover. Pull id directly from the response, and a
+        // best-effort createdAt so the 5-min window ticker matches
+        // what the backend will enforce.
+        const res = await submitReview({ booking_id: booking.bookingId, rating, comment });
+        saved = {
+          id:        res?.data?.id,
+          createdAt: res?.data?.created_at,
+          rating,
+          comment,
+        };
       }
-      onSubmitted(booking.bookingId, { rating, comment }, editing);
+      onSubmitted(booking.bookingId, saved, editing);
       setSuccess(true);
       setTimeout(onClose, 2500);
     } catch (err) {
@@ -644,10 +660,11 @@ export default function MyBookings() {
   }
 
   function handleReviewSubmitted(bookingId, review, wasEdit) {
-    // On initial submit the server sets created_at = now, which is
-    // what gates the Edit Review button's visibility. On edit, the
-    // server keeps the original created_at (edit window measured
-    // from first submission), so we don't rewrite it here.
+    // On initial submit the modal passes the server-assigned id +
+    // created_at so the Edit button inside the 5-min window hits the
+    // correct PATCH URL. On edit, id is the existing one and
+    // created_at stays frozen on the original (the server measures
+    // the window from first submission, so we don't rewrite it).
     setItems(prev => prev.map(b => b.bookingId === bookingId
       ? {
           ...b,
@@ -655,10 +672,10 @@ export default function MyBookings() {
           review: {
             ...(b.review ?? {}),
             ...review,
-            // Preserve the id the server already assigned on first
-            // submit — needed for the PATCH call on edit.
-            id: b.review?.id ?? review.id,
-            createdAt: wasEdit ? (b.review?.createdAt ?? null) : new Date().toISOString(),
+            id:        b.review?.id        ?? review.id,
+            createdAt: wasEdit
+              ? (b.review?.createdAt ?? null)
+              : (review.createdAt ?? new Date().toISOString()),
           },
         }
       : b));
