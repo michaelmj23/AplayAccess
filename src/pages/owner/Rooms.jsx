@@ -619,6 +619,13 @@ export default function AdminRooms() {
       image:               editing.image     || undefined,
       features:               editing.features?.length ? editing.features : null,
       allowed_booking_types:  editing.allowed_booking_types?.length ? editing.allowed_booking_types : null,
+      // Unit labels — send only when quantity > 1. Trim entries,
+      // keep blanks so the backend can pad against quantity, then
+      // let the backend normaliser decide to persist null when all
+      // are empty (UI falls back to "Unit N").
+      unit_labels: Number(editing.quantity ?? 1) > 1 && Array.isArray(editing.unit_labels)
+        ? editing.unit_labels.map(s => String(s ?? "").trim())
+        : null,
       attached_addons,
       resort_id:              RESORT_ID,
     };
@@ -1376,6 +1383,26 @@ export default function AdminRooms() {
                     placeholder="e.g. 12 for Small Cottages"
                     className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-400 focus:border-sky-400 text-sm placeholder:text-slate-300 transition" />
                 </div>
+                {/* Unit labels — only meaningful when quantity > 1.
+                    One label per line, must equal quantity. Blank falls
+                    back to "Unit 1, Unit 2, ...". Lets staff direct
+                    guests to a specific cottage (e.g. "Sunrise") rather
+                    than a generic pool. */}
+                {Number(editing?.quantity ?? 1) > 1 && (
+                  <div className="md:col-span-2">
+                    <label className="block text-xs font-semibold text-slate-600 mb-1.5 uppercase tracking-wide">
+                      Unit Labels
+                      <span className="ml-1 font-normal text-slate-400 normal-case">— one per line, must equal {Number(editing?.quantity ?? 1)}. Blank uses "Unit 1, 2, 3…"</span>
+                    </label>
+                    <textarea
+                      rows={Math.min(8, Number(editing?.quantity ?? 1))}
+                      value={Array.isArray(editing?.unit_labels) ? editing.unit_labels.join("\n") : ""}
+                      onChange={e => setField("unit_labels", e.target.value.split("\n"))}
+                      placeholder={Array.from({ length: Number(editing?.quantity ?? 1) }, (_, i) => `e.g. ${String.fromCharCode(65 + i)}`).join("\n")}
+                      className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-400 focus:border-sky-400 text-sm placeholder:text-slate-300 transition font-mono"
+                    />
+                  </div>
+                )}
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 mb-1.5 uppercase tracking-wide">Beds</label>
                   <input placeholder="e.g. 1 King Bed" value={editing?.beds || ""} onChange={e => setField("beds", e.target.value)}

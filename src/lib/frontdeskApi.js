@@ -252,6 +252,14 @@ export async function staffRescheduleBooking(bookingId, payload) {
   return res.data;
 }
 
+// PATCH /api/admin/bookings/{id}/assign-unit — reassign to a different
+// physical unit of the SAME room. Lighter than transferRoom (no
+// re-pricing, no room change, no addon reshuffle).
+export async function reassignBookingUnit(bookingId, unitNumber) {
+  const res = await api.patch(`/api/admin/bookings/${bookingId}/assign-unit`, { assigned_unit: unitNumber });
+  return res.data;
+}
+
 // PATCH /api/admin/bookings/{id}/transfer-room — move a Checked In booking to another room
 export async function transferRoom(bookingId, roomId) {
   const res = await api.patch(`/api/admin/bookings/${bookingId}/transfer-room`, { room_id: roomId });

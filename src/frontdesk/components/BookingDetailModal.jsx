@@ -8,6 +8,7 @@ import {
   addAmenity, updateAmenity, removeAmenity, downloadStaffReceipt, updateBookingGuests,
   getFdRooms, getFdBookings, transferRoom,
   addonAvailabilityForBooking,
+  reassignBookingUnit,
   checkInReservation,
   checkOutReservation,
   cancelReservation,
@@ -270,6 +271,12 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
   // shared RescheduleModal exposes. Both open against the same backend
   // endpoint (staff-reschedule).
   const [rescheduleMode,   setRescheduleMode]   = useState(null);
+  // Unit reassign mini-modal — only meaningful for rooms with
+  // quantity > 1. Lets staff move a guest from Cottage A to Cottage C
+  // without touching the room, dates, or pricing.
+  const [reassignOpen,     setReassignOpen]     = useState(false);
+  const [reassignBusy,     setReassignBusy]     = useState(false);
+  const [reassignError,    setReassignError]    = useState('');
   const [transferRoomId,   setTransferRoomId]   = useState('');
   const [transferring,     setTransferring]     = useState(false);
   // Separate confirm-modal step for transfers. Staff first pick a room
@@ -1119,7 +1126,23 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
             <div><p className="text-xs text-slate-500">Status</p><StatusBadge status={booking.status} booking={booking} /></div>
             <div><p className="text-xs text-slate-500">Email</p><p>{guestEmail}</p></div>
             <div><p className="text-xs text-slate-500">Phone</p><p>{guestPhone}</p></div>
-            <div><p className="text-xs text-slate-500">Room Type</p><p className="font-medium">{booking.roomType}</p></div>
+            <div>
+              <p className="text-xs text-slate-500">Room Type</p>
+              <p className="font-medium">
+                {booking.roomType}
+                {booking.unitLabel && Number(booking.roomQuantity ?? 1) > 1 && (
+                  <span className="ml-1.5 inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-indigo-100 text-indigo-700 uppercase tracking-wide align-middle">
+                    <i className="fas fa-key text-[9px]" aria-hidden="true"></i>{booking.unitLabel}
+                  </span>
+                )}
+                {Number(booking.roomQuantity ?? 1) > 1 && (
+                  <button type="button" onClick={() => setReassignOpen(true)}
+                    className="ml-2 text-[10px] font-semibold text-sky-700 hover:text-sky-900 underline underline-offset-2">
+                    Reassign
+                  </button>
+                )}
+              </p>
+            </div>
             <div>
               <p className="text-xs text-slate-500">Guests</p>
               <p>{booking.guests} pax</p>
@@ -2650,6 +2673,77 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
           handles its own focus/portal. Shape of booking matches
           backend index() response (bookingId, roomId, bookingType,
           checkIn, discount, amenities, paidAmount, nights). */}
+      {/* Reassign-unit mini-modal. Only renders when a multi-unit room
+          is involved (the entry button hides itself otherwise). Shows
+          every unit label, marks the current one, and disables ones
+          that can't be reached from the booking data we already have:
+          another booking's sibling unit shows as "taken (other guest)"
+          — backend will 422 and the toast carries the message. */}
+      {reassignOpen && Number(booking?.roomQuantity ?? 1) > 1 && (
+        <Modal open={reassignOpen} onClose={() => !reassignBusy && setReassignOpen(false)} maxWidth="max-w-sm" label={`Reassign unit — ${booking.roomType}`}>
+          <div className="p-5">
+            <div className="flex items-start gap-3 mb-3">
+              <div className="p-2.5 rounded-lg bg-indigo-100 text-indigo-600 shrink-0">
+                <i className="fas fa-key text-lg" aria-hidden="true"></i>
+              </div>
+              <div className="flex-1 min-w-0">
+                <h3 className="text-base font-bold text-slate-900">Reassign unit</h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {booking.roomType} · currently in <span className="font-semibold text-slate-700">{booking.unitLabel ?? '—'}</span>
+                </p>
+              </div>
+            </div>
+            <ul className="space-y-1.5 max-h-72 overflow-y-auto pr-1">
+              {Array.from({ length: Number(booking.roomQuantity ?? 1) }, (_, i) => {
+                const unit  = i + 1;
+                const label = (Array.isArray(booking.roomUnitLabels) && booking.roomUnitLabels[i] && String(booking.roomUnitLabels[i]).trim())
+                  ? String(booking.roomUnitLabels[i])
+                  : `Unit ${unit}`;
+                const isCurrent = unit === Number(booking.assignedUnit);
+                return (
+                  <li key={unit}>
+                    <button type="button"
+                      disabled={isCurrent || reassignBusy}
+                      onClick={async () => {
+                        setReassignBusy(true); setReassignError('');
+                        try {
+                          const res = await reassignBookingUnit(booking.bookingId, unit);
+                          showToast?.(res?.message ?? `Reassigned to ${label}.`, 'success');
+                          setReassignOpen(false);
+                          onReload?.();
+                          onUpdated?.(res?.data);
+                        } catch (e) {
+                          setReassignError(e?.response?.data?.message ?? 'Reassign failed.');
+                        } finally { setReassignBusy(false); }
+                      }}
+                      className={`
+                        w-full text-left px-3 py-2 rounded-md border transition-colors text-sm
+                        ${isCurrent ? 'border-indigo-500 bg-indigo-50 text-indigo-800 cursor-default'
+                                    : 'border-slate-200 bg-white hover:border-indigo-400 hover:bg-indigo-50 text-slate-800'}
+                        disabled:opacity-50 disabled:cursor-not-allowed
+                      `}>
+                      <span className="font-medium">{label}</span>
+                      {isCurrent && <span className="ml-2 text-[10px] text-indigo-600 font-semibold">CURRENT</span>}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+            {reassignError && (
+              <div className="mt-3 text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded px-2 py-1.5">
+                {reassignError}
+              </div>
+            )}
+            <div className="mt-4 flex justify-end">
+              <button type="button" disabled={reassignBusy} onClick={() => setReassignOpen(false)}
+                className="px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 rounded-md disabled:opacity-50">
+                Close
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
       <RescheduleModal
         open={!!rescheduleMode}
         staffMode

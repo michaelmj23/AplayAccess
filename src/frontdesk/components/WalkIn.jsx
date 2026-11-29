@@ -96,6 +96,10 @@ const EMPTY_FORM = {
   // can book up to that many Small Cottages (etc.) without adding
   // siblings. Always 1 when the selected primary has quantity 1.
   primaryQty: 1,
+  // Specific physical unit on the primary room (1-indexed into the
+  // room's unit_labels). null = backend auto-picks lowest free. Only
+  // meaningful when the selected room's quantity > 1.
+  assigned_unit: null,
   // Additional rooms in the same reservation. Each entry can
   // carry its own qty for multi-unit rooms (cottages / pavilions
   // with quantity > 1). On submit each entry expands by its qty.
@@ -422,9 +426,11 @@ export default function WalkIn({ embedded = false }) {
   }, [form.multiRoomMode]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Primary room swap → reset qty to 1 (the new room's quantity
-  // may be smaller than the previous one's).
+  // may be smaller than the previous one's). Also clear any picked
+  // unit label — it was for the old room, meaningless on the new.
   useEffect(() => {
     if (form.primaryQty !== 1) setField('primaryQty', 1);
+    if (form.assigned_unit != null) setField('assigned_unit', null);
   }, [form.roomId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Primary cleared while siblings are still staged → promote the
@@ -828,8 +834,12 @@ export default function WalkIn({ embedded = false }) {
       // overlap count. Only the FIRST primary entry carries the
       // amenities (addon pool is reservation-wide).
       if (multiRoom || effectivePrimaryQty > 1) {
+        // First primary entry carries the unit pick (if any) AND the
+        // amenities. The duplicated primary entries (for primaryQty > 1)
+        // and the sibling entries omit assigned_unit so backend auto-
+        // picks a free unit per row.
         const primaryEntries = [
-          { room_id: Number(form.roomId), amenities },
+          { room_id: Number(form.roomId), amenities, assigned_unit: form.assigned_unit ?? null },
           ...Array.from({ length: effectivePrimaryQty - 1 }).map(() => ({
             room_id: Number(form.roomId),
             amenities: [],
@@ -845,6 +855,7 @@ export default function WalkIn({ embedded = false }) {
         payload.rooms = [...primaryEntries, ...siblingEntries];
       } else {
         payload.room_id  = Number(form.roomId);
+        if (form.assigned_unit != null) payload.assigned_unit = form.assigned_unit;
         payload.amenities = amenities;
       }
       const res = await createWalkInBooking(payload);
@@ -1623,6 +1634,44 @@ export default function WalkIn({ embedded = false }) {
                       );
                       return null;
                     })()}
+                    {/* Unit picker — multi-unit rooms only. Lets staff
+                        direct the guest to a specific cottage (e.g.
+                        "Sunrise") instead of taking a pool assignment.
+                        Null = auto-assign lowest free on save. */}
+                    {selectedRoom && Number(selectedRoom.quantity ?? 1) > 1 && (
+                      <div className="mt-2 rounded-lg bg-indigo-50 border border-indigo-200 px-3 py-2">
+                        <p className="text-xs font-semibold text-indigo-900 mb-1.5">
+                          <i className="fas fa-key mr-1" aria-hidden="true"></i>
+                          Specific {selectedRoom.category === 'cottage' ? 'cottage' : selectedRoom.category === 'pavilion' ? 'pavilion' : 'unit'}
+                          <span className="ml-1 font-normal text-indigo-700/70">(or leave Any for auto-assign)</span>
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          <button type="button"
+                            onClick={() => setField('assigned_unit', null)}
+                            className={`text-xs px-2.5 py-1 rounded-full border transition-colors ${
+                              !form.assigned_unit
+                                ? 'border-indigo-500 bg-white text-indigo-800 font-semibold'
+                                : 'border-indigo-200 bg-white/70 text-indigo-700 hover:border-indigo-400'
+                            }`}>Any</button>
+                          {Array.from({ length: Number(selectedRoom.quantity ?? 1) }, (_, i) => {
+                            const unit  = i + 1;
+                            const label = Array.isArray(selectedRoom.unit_labels) && selectedRoom.unit_labels[i] && String(selectedRoom.unit_labels[i]).trim()
+                              ? String(selectedRoom.unit_labels[i])
+                              : `Unit ${unit}`;
+                            const picked = Number(form.assigned_unit) === unit;
+                            return (
+                              <button key={unit} type="button"
+                                onClick={() => setField('assigned_unit', unit)}
+                                className={`text-xs px-2.5 py-1 rounded-full border transition-colors ${
+                                  picked
+                                    ? 'border-indigo-500 bg-white text-indigo-800 font-semibold'
+                                    : 'border-indigo-200 bg-white/70 text-indigo-700 hover:border-indigo-400'
+                                }`}>{label}</button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
                     {/* Primary room qty stepper — only shown when
                         the selected room has multiple physical
                         units (cottages, pavilions where quantity

@@ -146,6 +146,13 @@ export default function BookingModal({ open, onClose, selectedRoom, rooms, onBoo
   // — fixture package addons still auto-attach server-side per-room.
   const [additionalRooms, setAdditionalRooms] = useState([]); // {tempId, roomId, bookingType?, nights?}
   const [visitDate, setVisitDate]     = useState("");
+  // Guest-picked unit number (1-indexed) for a multi-unit primary
+  // room. null = "any available" — backend auto-picks lowest free on
+  // create. Resets when the primary room changes or the modal opens.
+  const [primaryUnit, setPrimaryUnit] = useState(null);
+  // Per-unit availability for the currently-selected primary room on
+  // this date/slot. Only fetched when the room is multi-unit.
+  const [primaryUnitAvail, setPrimaryUnitAvail] = useState([]);
   // Room selection is tracked by its primary-key id so duplicate names
   // can't collapse availability / metadata / submitted-id onto the wrong
   // record. The optional `selectedRoom` prop is a display name from
@@ -665,6 +672,8 @@ export default function BookingModal({ open, onClose, selectedRoom, rooms, onBoo
       setPricing(DEFAULTS);
       setStep(1);
       setShowRequests(false);
+      setPrimaryUnit(null);
+      setPrimaryUnitAvail([]);
 
       // Rebook prefill from a past booking. Carries structural choices
       // (room, slot type, nights) but leaves date, promo, guest count,
@@ -815,6 +824,33 @@ export default function BookingModal({ open, onClose, selectedRoom, rooms, onBoo
   // Pavilion booking the guest switches to mid-flow.
   const [optionalQtys, setOptionalQtys] = useState({});
   useEffect(() => { setOptionalQtys({}); }, [roomId]);
+
+  // Reset unit pick whenever the primary room changes — the chosen
+  // label doesn't apply to a different room.
+  useEffect(() => { setPrimaryUnit(null); }, [roomId]);
+
+  // Fetch per-unit availability for the primary room when it's multi-
+  // unit AND we have a date/slot context. Hits the same endpoint the
+  // room card badge uses, keyed by room/date/slot. For single-unit
+  // rooms this is skipped (no picker renders).
+  useEffect(() => {
+    const picked = rooms.find(r => String(r.id) === String(roomId));
+    const qty    = Number(picked?.quantity ?? 1);
+    if (!roomId || !visitDate || qty <= 1) {
+      setPrimaryUnitAvail([]);
+      return;
+    }
+    let cancelled = false;
+    const params = new URLSearchParams({ date: visitDate, booking_type: bookingType });
+    api.get(`/api/availability?${params}`)
+      .then(r => {
+        if (cancelled) return;
+        const row = (r?.data?.data ?? []).find(x => String(x.id) === String(roomId));
+        setPrimaryUnitAvail(Array.isArray(row?.units) ? row.units : []);
+      })
+      .catch(() => { if (!cancelled) setPrimaryUnitAvail([]); });
+    return () => { cancelled = true; };
+  }, [roomId, visitDate, bookingType, rooms]);
 
   // Rebook prefill for addons. Runs AFTER the roomId-change reset
   // above (same commit, declared later), so the empty-reset doesn't
@@ -1146,8 +1182,11 @@ export default function BookingModal({ open, onClose, selectedRoom, rooms, onBoo
       // Backend treats missing per-row type/nights as "inherit from
       // top-level" — degenerating exactly to single-type-per-group.
       if (additionalRooms.length > 0) {
+        // Primary room carries the unit pick; additional rooms let the
+        // backend auto-assign (per-room unit pickers in the group flow
+        // can land as a follow-up if demand surfaces).
         bookingPayload.rooms = [
-          { room_id: room.id, amenities: pickedAmenities },
+          { room_id: room.id, amenities: pickedAmenities, assigned_unit: primaryUnit },
           ...additionalRoomRows.map(r => ({
             room_id: Number(r.ar.roomId),
             amenities: [],
@@ -1155,6 +1194,7 @@ export default function BookingModal({ open, onClose, selectedRoom, rooms, onBoo
         ];
       } else {
         bookingPayload.room_id = room.id;
+        if (primaryUnit != null) bookingPayload.assigned_unit = primaryUnit;
         if (pickedAmenities.length > 0) bookingPayload.amenities = pickedAmenities;
       }
 
@@ -2423,6 +2463,46 @@ export default function BookingModal({ open, onClose, selectedRoom, rooms, onBoo
                   of that was pure duplication. Users remove a
                   sibling by tapping its (Added) card again — the
                   onSelect handler toggles it off. */}
+
+              {/* Unit picker — only renders for multi-unit rooms. Lets
+                  the guest pick a specific physical cottage/pavilion
+                  (e.g. "Sunrise" vs "Sunset") instead of taking a pool
+                  assignment. "Any" leaves it to the backend auto-pick. */}
+              {Number(selectedRoomObj?.quantity ?? 1) > 1 && primaryUnitAvail.length > 0 && (
+                <div className="md:col-span-2">
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    <i className="fas fa-key mr-1.5 text-indigo-500" aria-hidden="true"></i>
+                    Pick a {selectedRoomObj?.category === 'cottage' ? 'cottage' : selectedRoomObj?.category === 'pavilion' ? 'pavilion' : 'unit'}
+                    <span className="text-gray-500 font-normal text-xs"> (or leave to us)</span>
+                  </label>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button type="button"
+                      onClick={() => setPrimaryUnit(null)}
+                      className={`text-xs px-3 py-1.5 rounded-full border transition-colors ${
+                        primaryUnit === null
+                          ? 'border-indigo-500 bg-indigo-50 text-indigo-800 font-semibold'
+                          : 'border-slate-200 bg-white text-slate-600 hover:border-indigo-300'
+                      }`}>
+                      Any available
+                    </button>
+                    {primaryUnitAvail.map(u => (
+                      <button key={u.index} type="button"
+                        disabled={!u.available}
+                        onClick={() => setPrimaryUnit(u.index)}
+                        className={`text-xs px-3 py-1.5 rounded-full border transition-colors ${
+                          primaryUnit === u.index
+                            ? 'border-indigo-500 bg-indigo-50 text-indigo-800 font-semibold'
+                            : u.available
+                              ? 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300'
+                              : 'border-slate-200 bg-slate-50 text-slate-400 line-through cursor-not-allowed'
+                        }`}>
+                        {u.label}
+                        {!u.available && <span className="ml-1 text-[9px]">booked</span>}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {/* Optional add-ons for this room — only renders when the
                   selected room actually has any. Backend verifies the

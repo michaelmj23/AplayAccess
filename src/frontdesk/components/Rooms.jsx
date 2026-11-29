@@ -465,8 +465,13 @@ function MultiUnitModal({ room, info, bookings, slot, onClose, onWalkIn, onOpenB
           </span>
           <span className="text-[10px] text-slate-500 font-mono">{b.id}</span>
         </div>
-        <p className="font-semibold text-slate-900 text-sm leading-tight">
-          <i className="fas fa-user text-slate-400 text-xs mr-1"></i>{guest}
+        <p className="font-semibold text-slate-900 text-sm leading-tight flex items-center gap-1.5 flex-wrap">
+          <span><i className="fas fa-user text-slate-400 text-xs mr-1"></i>{guest}</span>
+          {b.unitLabel && (
+            <span className="inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-indigo-100 text-indigo-700 uppercase tracking-wide">
+              <i className="fas fa-key text-[9px]" aria-hidden="true"></i>{b.unitLabel}
+            </span>
+          )}
         </p>
         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1 text-xs text-slate-600">
           <span><i className="fas fa-clock mr-1 opacity-60"></i>{fmtTime(b.checkIn)} → {fmtTime(b.checkOut)}</span>

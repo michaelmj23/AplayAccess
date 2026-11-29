@@ -623,7 +623,14 @@ export default function MyBookings() {
                       )}
                     </div>
                   </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-700">{b.roomType}</td>
+                  <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-700">
+                    {b.roomType}
+                    {b.unitLabel && (
+                      <span className="ml-1.5 inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-indigo-100 text-indigo-700 uppercase tracking-wide align-middle">
+                        <i className="fas fa-key text-[9px]" aria-hidden="true"></i>{b.unitLabel}
+                      </span>
+                    )}
+                  </td>
                   <td className="px-6 py-4 text-sm text-slate-700 whitespace-nowrap">
                     <div>{fmtDateTime(b.checkIn)}</div>
                     <div className="text-slate-400 text-xs">→ {fmtDateTime(b.checkOut)}</div>
@@ -811,7 +818,14 @@ export default function MyBookings() {
               </div>
               {/* Room + slot */}
               <div>
-                <p className="text-sm font-medium text-slate-700">{b.roomType}</p>
+                <p className="text-sm font-medium text-slate-700 flex items-center gap-1.5 flex-wrap">
+                  {b.roomType}
+                  {b.unitLabel && (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-indigo-100 text-indigo-700 uppercase tracking-wide">
+                      <i className="fas fa-key text-[9px]" aria-hidden="true"></i>{b.unitLabel}
+                    </span>
+                  )}
+                </p>
                 <p className="text-xs text-slate-600 mt-0.5">
                   {fmtDateTime(b.checkIn)} → {fmtDateTime(b.checkOut)}
                   {Number(b.nights ?? 1) > 1 && (
@@ -972,7 +986,7 @@ export default function MyBookings() {
                 const outstanding   = Math.max(0, grandTotal - paid);
                 const rows = [
                   ["Booking ID",      selected.id],
-                  ["Room",            selected.roomType],
+                  ["Room",            selected.unitLabel ? `${selected.roomType} · ${selected.unitLabel}` : selected.roomType],
                   ["Check-in",        fmtDateTime(selected.checkIn)],
                   ["Check-out",       fmtDateTime(selected.checkOut)],
                   ["Guests",          selected.guests],
