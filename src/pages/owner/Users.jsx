@@ -795,17 +795,20 @@ export default function OwnerUsers() {
                       <td className="px-6 py-4">
                         <div className="flex items-center justify-end gap-2">
                           <button type="button" onClick={() => copyEmail(u.email)} aria-label={`Copy email for ${u.name}`}
+                            title="Copy email"
                             className="h-11 w-11 rounded-lg hover:bg-slate-100 flex items-center justify-center text-slate-600 hover:text-slate-800 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-2">
                             <i className="fas fa-envelope text-sm" aria-hidden="true"></i>
                           </button>
                           {canEdit(u) && (
                             <button type="button" onClick={() => openEdit(u)} aria-label={`Edit ${u.name}`}
+                              title="Edit user"
                               className="h-11 w-11 rounded-lg hover:bg-sky-50 flex items-center justify-center text-sky-700 hover:text-sky-800 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:ring-offset-2">
                               <i className="fas fa-pen text-sm" aria-hidden="true"></i>
                             </button>
                           )}
                           {canToggleActive(u) && (
                             <button type="button" onClick={() => setConfirmToggle(u)} aria-label={u.is_active ? `Deactivate ${u.name}` : `Activate ${u.name}`}
+                              title={u.is_active ? "Deactivate user" : "Activate user"}
                               className={`h-11 w-11 rounded-lg flex items-center justify-center transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 ${u.is_active
                                 ? "hover:bg-warning-bg text-warning-fg focus-visible:ring-amber-500"
                                 : "hover:bg-success-bg text-success-fg focus-visible:ring-emerald-500"}`}>
@@ -814,6 +817,7 @@ export default function OwnerUsers() {
                           )}
                           {canDelete(u) && (
                             <button type="button" onClick={() => setConfirmDelete(u)} aria-label={`Delete ${u.name}`}
+                              title="Delete user"
                               className="h-11 w-11 rounded-lg hover:bg-danger-bg text-danger-fg flex items-center justify-center transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2">
                               <i className="fas fa-trash text-sm" aria-hidden="true"></i>
                             </button>
@@ -883,17 +887,20 @@ export default function OwnerUsers() {
                           </span>
                           <div className="flex items-center gap-2">
                             <button type="button" onClick={() => copyEmail(u.email)} aria-label={`Copy email for ${u.name}`}
+                              title="Copy email"
                               className="h-11 w-11 rounded-lg hover:bg-slate-100 flex items-center justify-center text-slate-600 hover:text-slate-800 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-2">
                               <i className="fas fa-envelope text-sm" aria-hidden="true"></i>
                             </button>
                             {canEdit(u) && (
                               <button type="button" onClick={() => openEdit(u)} aria-label={`Edit ${u.name}`}
+                                title="Edit user"
                                 className="h-11 w-11 rounded-lg hover:bg-sky-50 flex items-center justify-center text-sky-700 hover:text-sky-800 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:ring-offset-2">
                                 <i className="fas fa-pen text-sm" aria-hidden="true"></i>
                               </button>
                             )}
                             {canToggleActive(u) && (
                               <button type="button" onClick={() => setConfirmToggle(u)} aria-label={u.is_active ? `Deactivate ${u.name}` : `Activate ${u.name}`}
+                                title={u.is_active ? 'Deactivate user' : 'Activate user'}
                                 className={`h-11 w-11 rounded-lg flex items-center justify-center transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 ${u.is_active
                                   ? 'hover:bg-warning-bg text-warning-fg focus-visible:ring-amber-500'
                                   : 'hover:bg-success-bg text-success-fg focus-visible:ring-emerald-500'}`}>
@@ -902,6 +909,7 @@ export default function OwnerUsers() {
                             )}
                             {canDelete(u) && (
                               <button type="button" onClick={() => setConfirmDelete(u)} aria-label={`Delete ${u.name}`}
+                                title="Delete user"
                                 className="h-11 w-11 rounded-lg hover:bg-danger-bg text-danger-fg flex items-center justify-center transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2">
                                 <i className="fas fa-trash text-sm" aria-hidden="true"></i>
                               </button>
@@ -1223,7 +1231,16 @@ export default function OwnerUsers() {
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-slate-600 mb-1.5 uppercase tracking-wide">Name <span className="text-red-400">*</span></label>
-                    <input required value={editing.name || ""} onChange={(e) => setField("name", e.target.value)}
+                    {/* Letters, spaces, apostrophes, periods, hyphens.
+                        Keeps Filipino names with Ñ/ñ + diacritics legal
+                        via the Unicode range; rejects digits and symbols.
+                        Pattern runs on form submit so a bad value shows
+                        the browser's native validation bubble. */}
+                    <input required value={editing.name || ""}
+                      onChange={(e) => setField("name", e.target.value.replace(/[^A-Za-zÀ-ÿÑñ'.\- ]/g, ""))}
+                      pattern="[A-Za-zÀ-ÿÑñ'.\- ]{2,100}"
+                      maxLength={100}
+                      title="Letters, spaces, apostrophes, periods, and hyphens only."
                       placeholder="Full name"
                       className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-400 focus:border-sky-400 text-sm placeholder:text-slate-300 transition" />
                   </div>
@@ -1235,7 +1252,17 @@ export default function OwnerUsers() {
                   </div>
                   <div className="md:col-span-2">
                     <label className="block text-xs font-semibold text-slate-600 mb-1.5 uppercase tracking-wide">Phone</label>
-                    <input value={editing.phone || ""} onChange={(e) => setField("phone", e.target.value)}
+                    {/* Digits, leading +, spaces, and dashes only.
+                        onChange sanitizes live so an alphabetic keystroke
+                        never lands in the field; `pattern` re-enforces on
+                        submit in case JS is skipped. inputMode="tel"
+                        surfaces the numeric phone keyboard on mobile. */}
+                    <input value={editing.phone || ""}
+                      onChange={(e) => setField("phone", e.target.value.replace(/[^0-9+\- ]/g, ""))}
+                      inputMode="tel"
+                      pattern="[0-9+\- ]{7,20}"
+                      maxLength={20}
+                      title="Digits only (0–9). + is allowed at the start; spaces and dashes are allowed."
                       placeholder="09xx xxx xxxx"
                       className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-400 focus:border-sky-400 text-sm placeholder:text-slate-300 transition" />
                   </div>
