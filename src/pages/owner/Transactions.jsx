@@ -29,7 +29,10 @@ function collectedAmt(b) {
   if (!b) return 0;
   if (b.paidAmount != null) return Number(b.paidAmount);
   if (b.status === "Completed" || b.fullyPaid) {
-    return Number(b.total || 0) + Number(b.entranceFee || 0);
+    return Number(b.total || 0)
+      + Number(b.entranceFee || 0)
+      + Number(b.damagesTotal || 0)
+      + Number(b.lateFee || 0);
   }
   return 0;
 }
@@ -47,9 +50,11 @@ function printTransactions(rows) {
   const isForfeited = (b) => b.status === 'Cancelled' || b.status === 'No-Show';
   const active = rows.filter(b => !isForfeited(b));
   // Column sums for the table footer (what the visible columns add up to)
-  const total = active.reduce((s, b) => s + Number(b.total||0) + Number(b.entranceFee||0), 0);
-  const efTotal = active.reduce((s, b) => s + Number(b.entranceFee||0), 0);
-  const discTotal = active.reduce((s, b) => s + Number(b.discount||0), 0);
+  const total = active.reduce((s, b) => s + Number(b.total||0) + Number(b.entranceFee||0) + Number(b.damagesTotal||0) + Number(b.lateFee||0), 0);
+  const efTotal      = active.reduce((s, b) => s + Number(b.entranceFee||0), 0);
+  const dmgTotal     = active.reduce((s, b) => s + Number(b.damagesTotal||0), 0);
+  const lateFeeTotal = active.reduce((s, b) => s + Number(b.lateFee||0), 0);
+  const discTotal    = active.reduce((s, b) => s + Number(b.discount||0), 0);
   // Money actually collected — used for the Revenue Collected KPI card
   const revenueCollected = rows.reduce((s, b) => s + collectedAmt(b), 0);
   const statusCount = (s) => rows.filter(b => b.status === s).length;
@@ -63,7 +68,11 @@ function printTransactions(rows) {
     const collectedCell = collected > 0
       ? `<td style="text-align:right;color:#059669;font-weight:bold">₱${fmtN(collected)}</td>`
       : `<td style="text-align:right;color:#94a3b8">—</td>`;
-    return `<tr${dim}><td style="font-family:monospace;font-size:8.5pt">${esc(b.id)}</td><td>${esc((b.checkIn||'').slice(0,10))}</td><td>${esc(b.guest)}</td><td>${esc(b.roomType)}</td><td style="text-align:right">${Number(b.discount)>0?`₱${fmtN(b.discount)}`:'—'}</td><td style="text-align:right">₱${fmtN(b.total)}</td><td style="text-align:right;color:#92400e">${Number(b.entranceFee)>0?`₱${fmtN(b.entranceFee)}`:'—'}</td>${collectedCell}<td>${statusBadge(esc(b.status))}</td><td>${esc(b.paymentMethod||'—')}</td></tr>`;
+    const dmg      = Number(b.damagesTotal ?? 0);
+    const lateFee  = Number(b.lateFee ?? 0);
+    const dmgCell      = dmg > 0     ? `<td style="text-align:right;color:#991b1b">₱${fmtN(dmg)}</td>`      : `<td style="text-align:right;color:#94a3b8">—</td>`;
+    const lateFeeCell  = lateFee > 0 ? `<td style="text-align:right;color:#9a3412">₱${fmtN(lateFee)}</td>` : `<td style="text-align:right;color:#94a3b8">—</td>`;
+    return `<tr${dim}><td style="font-family:monospace;font-size:8.5pt">${esc(b.id)}</td><td>${esc((b.checkIn||'').slice(0,10))}</td><td>${esc(b.guest)}</td><td>${esc(b.roomType)}</td><td style="text-align:right">${Number(b.discount)>0?`₱${fmtN(b.discount)}`:'—'}</td><td style="text-align:right">₱${fmtN(b.total)}</td><td style="text-align:right;color:#92400e">${Number(b.entranceFee)>0?`₱${fmtN(b.entranceFee)}`:'—'}</td>${dmgCell}${lateFeeCell}${collectedCell}<td>${statusBadge(esc(b.status))}</td><td>${esc(b.paymentMethod||'—')}</td></tr>`;
   }).join('');
   // Landscape — the 9-column transaction table overflowed A4 portrait,
   // clipping the right edge on both the KPI cards (Revenue Collected)
@@ -75,7 +84,7 @@ function printTransactions(rows) {
 <div class="cards"><div class="card"><div class="lbl">Total Records</div><div class="val">${rows.length}</div></div><div class="card"><div class="lbl">Active Bookings</div><div class="val">${active.length}</div></div><div class="card"><div class="lbl">Total Discounts</div><div class="val">₱${fmtN(discTotal)}</div></div><div class="card"><div class="lbl">Revenue Collected</div><div class="val">₱${fmtN(revenueCollected)}</div></div></div>
 <div class="sech">Status Breakdown</div><div class="srow">${['Confirmed','Checked In','Completed','Cancelled','No-Show'].map(s=>`<div class="sbox"><div class="n">${statusCount(s)}</div><div class="s">${s}</div></div>`).join('')}</div>
 <div class="sech">All Transactions</div>
-<table><thead><tr><th>Booking ID</th><th>Check-in</th><th>Guest</th><th>Room</th><th style="text-align:right">Discount</th><th style="text-align:right">Room Total</th><th style="text-align:right">Entrance Fee</th><th style="text-align:right">Collected</th><th>Status</th><th>Payment</th></tr></thead><tbody>${tableRows}</tbody><tfoot><tr><td colspan="4">Totals</td><td style="text-align:right">₱${fmtN(discTotal)}</td><td style="text-align:right">₱${fmtN(total - efTotal)}<div style="font-size:7.5pt;opacity:0.75;font-weight:normal">excl. cancelled</div></td><td style="text-align:right">₱${fmtN(efTotal)}<div style="font-size:7.5pt;opacity:0.75;font-weight:normal">excl. cancelled</div></td><td style="text-align:right;color:#6ee7b7">₱${fmtN(revenueCollected)}<div style="font-size:7.5pt;opacity:0.75;font-weight:normal">all rows</div></td><td colspan="2"></td></tr></tfoot></table>
+<table><thead><tr><th>Booking ID</th><th>Check-in</th><th>Guest</th><th>Room</th><th style="text-align:right">Discount</th><th style="text-align:right">Room Total</th><th style="text-align:right">Entrance Fee</th><th style="text-align:right">Damages</th><th style="text-align:right">Late Fee</th><th style="text-align:right">Collected</th><th>Status</th><th>Payment</th></tr></thead><tbody>${tableRows}</tbody><tfoot><tr><td colspan="4">Totals</td><td style="text-align:right">₱${fmtN(discTotal)}</td><td style="text-align:right">₱${fmtN(total - efTotal - dmgTotal - lateFeeTotal)}<div style="font-size:7.5pt;opacity:0.75;font-weight:normal">excl. cancelled</div></td><td style="text-align:right">₱${fmtN(efTotal)}<div style="font-size:7.5pt;opacity:0.75;font-weight:normal">excl. cancelled</div></td><td style="text-align:right">₱${fmtN(dmgTotal)}<div style="font-size:7.5pt;opacity:0.75;font-weight:normal">excl. cancelled</div></td><td style="text-align:right">₱${fmtN(lateFeeTotal)}<div style="font-size:7.5pt;opacity:0.75;font-weight:normal">excl. cancelled</div></td><td style="text-align:right;color:#6ee7b7">₱${fmtN(revenueCollected)}<div style="font-size:7.5pt;opacity:0.75;font-weight:normal">all rows</div></td><td colspan="2"></td></tr></tfoot></table>
 <div class="ftr"><span>AplayAccess · Aplaya Beach Resort</span><span>Confidential — Internal use only</span><span>Generated: ${now}</span></div>
 </body></html>`;
   // Hidden-iframe print via the shared util. Mobile browsers block
