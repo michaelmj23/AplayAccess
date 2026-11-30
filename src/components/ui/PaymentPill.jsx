@@ -32,13 +32,21 @@ function calcEntrance(b, rates = FALLBACK_RATES) {
 //   Unpaid                         — cancelled with nothing collected (slate)
 //   Awaiting payment               — Pending (amber, pre-clearance)
 //
-// grand includes stay extensions (`extensionsTotal`). Missing this
-// was a bug that under-reported outstanding on extended Day→Night
-// bookings and marked them "Paid" when ₱X was still owed.
+// grand includes every post-check-in money column:
+//   - extensionsTotal (chained stay extensions)
+//   - damagesTotal    (counter-recorded damage charges)
+//   - lateFee         (over-grace checkout fee)
+// Missing damages/lateFee was a visible bug — the pill derives
+// isFullyPaid from math (intentionally, to stay honest when the
+// backend flag drifts), so an incomplete grand meant a booking with
+// a recorded but uncollected damage still rendered "Paid ₱<room-only>"
+// even though backend had correctly flipped fully_paid to false.
 export default function PaymentPill({ booking, entranceRates }) {
   const paid       = Number(booking?.paidAmount ?? 0);
   const extensions = Number(booking?.extensionsTotal ?? 0);
-  const grand      = Number(booking?.total ?? 0) + extensions + calcEntrance(booking, entranceRates);
+  const damages    = Number(booking?.damagesTotal ?? 0);
+  const lateFee    = Number(booking?.lateFee ?? 0);
+  const grand      = Number(booking?.total ?? 0) + extensions + damages + lateFee + calcEntrance(booking, entranceRates);
 
   // Derive "fully paid" from math, not from the backend flag. There was a
   // bug where checkIn updated entrance_fee without re-deriving
