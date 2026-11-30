@@ -949,7 +949,14 @@ export default function Billing({ embedded = false }) {
                   ...b,
                   fullyPaid:     true,
                   paymentMethod: payMethod,
-                  paidAmount:    Number(b.total ?? 0) + Number(b.extensionsTotal ?? 0) + Number(b.entranceFee ?? 0),
+                  // Grand paid = every post-check-in money column. Missing
+                  // damagesTotal + lateFee here meant a booking with a
+                  // recorded damage flipped to fullyPaid=true in the
+                  // optimistic update while the row's displayed paidAmount
+                  // still showed the room-only figure — making it look
+                  // "paid" even though the real paid_amount was higher.
+                  paidAmount:    Number(b.total ?? 0) + Number(b.extensionsTotal ?? 0) + Number(b.entranceFee ?? 0)
+                                  + Number(b.damagesTotal ?? 0) + Number(b.lateFee ?? 0),
                   status:        b.status === 'Confirmed' ? 'Checked In' : b.status,
                 }
               : b)
@@ -975,7 +982,12 @@ export default function Billing({ embedded = false }) {
                   fullyPaid:     true,
                   paymentMethod: payMethod,
                   entranceFee:   ef,
-                  paidAmount:    Number(b.total ?? 0) + Number(b.extensionsTotal ?? 0) + ef,
+                  // Same grand-total shape as the group branch above —
+                  // fold in damagesTotal + lateFee so the row's
+                  // optimistic paidAmount matches what the backend
+                  // would compute for a full-pay collect.
+                  paidAmount:    Number(b.total ?? 0) + Number(b.extensionsTotal ?? 0) + ef
+                                  + Number(b.damagesTotal ?? 0) + Number(b.lateFee ?? 0),
                   status:        autoCheckedIn ? 'Checked In' : b.status,
                 }
               : b)
@@ -1067,9 +1079,20 @@ export default function Billing({ embedded = false }) {
   // Uses backend-maintained paidAmount so it correctly reflects staged
   // collections (reservation fee online, then balance + entrance at the
   // counter, then deltas when fees change post-payment).
+  // Grand MUST include every post-check-in money column the booking
+  // carries: extensions, late fee, and damages. Omitting damages/lateFee
+  // here is why the Collect Payment modal under-quoted the amount due
+  // and the booking row kept saying "Fully Paid" after a damage was
+  // recorded — the modal and the KPI math both land on the same
+  // computation but the Billing drawer's own breakdown rendered damages
+  // (line 319), so the drawer and the modal disagreed on grand total.
   const billingEntrance    = billing ? calcEntrance(billing, entranceRates) : 0;
   const billingExtensions  = billing ? Number(billing.extensionsTotal ?? 0) : 0;
-  const billingGrandTotal  = billing ? Number(billing.total ?? 0) + billingExtensions + billingEntrance : 0;
+  const billingDamages     = billing ? Number(billing.damagesTotal ?? 0) : 0;
+  const billingLateFee     = billing ? Number(billing.lateFee ?? 0) : 0;
+  const billingGrandTotal  = billing
+    ? Number(billing.total ?? 0) + billingExtensions + billingEntrance + billingDamages + billingLateFee
+    : 0;
   const billingPaidSoFar   = billing ? Number(billing.paidAmount ?? 0) : 0;
   const billingOutstanding = Math.max(0, billingGrandTotal - billingPaidSoFar);
 
@@ -1161,6 +1184,29 @@ export default function Billing({ embedded = false }) {
                         <span className="font-semibold">{fmtMoney(billingEntrance)}</span>
                       </div>
                     )}
+                    {/* Late fee + damage rows mirror the Billing drawer's
+                        breakdown so the Collect Payment modal shows the
+                        same grand total staff sees on the drawer. Without
+                        these rows, the modal under-quoted by the damage
+                        + lateFee sum and staff collected the wrong amount. */}
+                    {billingLateFee > 0 && (
+                      <div className="flex justify-between px-4 py-2.5 border-b bg-orange-50 text-orange-800 text-xs">
+                        <span className="flex items-center gap-1.5">
+                          <i className="fas fa-clock"></i>
+                          Late Checkout Fee
+                        </span>
+                        <span className="font-semibold">{fmtMoney(billingLateFee)}</span>
+                      </div>
+                    )}
+                    {Array.isArray(billing.damages) && billing.damages.length > 0 && billing.damages.map((d, i) => (
+                      <div key={`billing-dmg-${i}`} className="flex justify-between px-4 py-2.5 border-b bg-rose-50 text-rose-800 text-xs">
+                        <span className="flex items-center gap-1.5">
+                          <i className="fas fa-exclamation-triangle"></i>
+                          Damage — {d.description}
+                        </span>
+                        <span className="font-semibold">{fmtMoney(d.amount)}</span>
+                      </div>
+                    ))}
                     <div className="flex justify-between px-4 py-3 bg-slate-800 text-white font-bold text-base">
                       <span>Grand Total</span>
                       <span>{fmtMoney(billingGrandTotal)}</span>
