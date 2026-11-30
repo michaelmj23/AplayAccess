@@ -915,15 +915,19 @@ export default function MyBookings() {
                     })()}
                   </td>
                   <td className="px-3 py-4 whitespace-nowrap"><StatusLabel booking={b} /></td>
-                  <td className="px-3 py-4 whitespace-nowrap text-sm" onClick={e => e.stopPropagation()}>
-                    <div className="flex flex-wrap gap-2">
+                  {/* whitespace-normal so buttons can wrap onto a second row
+                      inside this cell instead of getting clipped by the
+                      narrow column. py-4 shrunk to py-3 to keep the row
+                      height sensible when actions do wrap. */}
+                  <td className="px-3 py-3 text-sm" onClick={e => e.stopPropagation()}>
+                    <div className="flex flex-wrap gap-1.5 justify-end">
                       {/* Pending bookings: primary action is Continue Payment
                           (same as clicking the row). Shown first so the CTA
                           is obvious in the actions column. */}
                       {b.status === "Pending" && (
                         <button onClick={() => setResuming(toResumeBooking(b))}
-                          className="text-xs bg-blue-600 text-white px-2 py-1 rounded-lg hover:bg-blue-700 font-semibold">
-                          <i className="fas fa-arrow-right-to-bracket mr-1" />Continue
+                          className="inline-flex items-center gap-1 text-[11px] bg-blue-600 text-white px-2 py-1 rounded-lg hover:bg-blue-700 font-semibold whitespace-nowrap">
+                          <i className="fas fa-arrow-right-to-bracket text-[10px]" />Continue
                         </button>
                       )}
                       {/* Backend allows self-cancel for Pending + Confirmed;
@@ -932,7 +936,9 @@ export default function MyBookings() {
                           an action the API will reject at submit time. */}
                       {(b.status === "Pending" || b.status === "Confirmed") && (
                         <button onClick={() => setCancelling(b)}
-                          className="text-xs bg-rose-100 text-rose-700 px-2 py-1 rounded-lg hover:bg-rose-200">Cancel</button>
+                          className="inline-flex items-center gap-1 text-[11px] bg-rose-100 text-rose-700 px-2 py-1 rounded-lg hover:bg-rose-200 whitespace-nowrap">
+                          <i className="fas fa-ban text-[10px]" />Cancel
+                        </button>
                       )}
                       {/* Self-reschedule / room transfer — Confirmed only,
                           paid online, >24h lead time, 1 change max. Backend
@@ -941,26 +947,26 @@ export default function MyBookings() {
                           tickets. */}
                       {canReschedule(b) && (
                         <button onClick={() => setRescheduling(b)}
-                          className="text-xs bg-sky-100 text-sky-700 px-2 py-1 rounded-lg hover:bg-sky-200">
-                          <i className="fas fa-calendar-pen mr-1" />Change
+                          className="inline-flex items-center gap-1 text-[11px] bg-sky-100 text-sky-700 px-2 py-1 rounded-lg hover:bg-sky-200 whitespace-nowrap">
+                          <i className="fas fa-calendar-pen text-[10px]" />Change
                         </button>
                       )}
                       {b.status === "Completed" && !b.hasReview && (
                         <button onClick={() => setReviewing(b)}
-                          className="text-xs bg-amber-100 text-amber-700 px-2 py-1 rounded-lg hover:bg-amber-200">
-                          <i className="fas fa-star mr-1" />Review
+                          className="inline-flex items-center gap-1 text-[11px] bg-amber-100 text-amber-700 px-2 py-1 rounded-lg hover:bg-amber-200 whitespace-nowrap">
+                          <i className="fas fa-star text-[10px]" />Review
                         </button>
                       )}
                       {b.status === "Completed" && b.hasReview && canEditReview(b) && (
                         <button onClick={(e) => { e.stopPropagation(); setReviewing(b); }}
-                          className="text-xs bg-amber-100 text-amber-700 px-2 py-1 rounded-lg hover:bg-amber-200"
+                          className="inline-flex items-center gap-1 text-[11px] bg-amber-100 text-amber-700 px-2 py-1 rounded-lg hover:bg-amber-200 whitespace-nowrap"
                           title="Edit your review — available for 5 minutes after submission.">
-                          <i className="fas fa-pen mr-1" />Edit review
+                          <i className="fas fa-pen text-[10px]" />Edit
                         </button>
                       )}
                       {b.status === "Completed" && b.hasReview && !canEditReview(b) && (
-                        <span className="text-xs text-emerald-700 bg-emerald-100 px-2 py-1 rounded-lg" title={b.review?.comment || ""}>
-                          <i className="fas fa-star mr-1" />{b.review?.rating}/5 Reviewed
+                        <span className="inline-flex items-center gap-1 text-[11px] text-emerald-700 bg-emerald-100 px-2 py-1 rounded-lg whitespace-nowrap" title={b.review?.comment || ""}>
+                          <i className="fas fa-star text-[10px]" />{b.review?.rating}/5
                         </span>
                       )}
                       {/* Book Again — Completed + Cancelled only. Opens
@@ -971,17 +977,19 @@ export default function MyBookings() {
                           this as a fresh stay. */}
                       {(b.status === "Completed" || b.status === "Cancelled") && (
                         <button onClick={() => setRebooking(b)}
-                          className="text-xs bg-emerald-100 text-emerald-700 px-2 py-1 rounded-lg hover:bg-emerald-200">
-                          <i className="fas fa-rotate-right mr-1" />Book Again
+                          className="inline-flex items-center gap-1 text-[11px] bg-emerald-100 text-emerald-700 px-2 py-1 rounded-lg hover:bg-emerald-200 whitespace-nowrap">
+                          <i className="fas fa-rotate-right text-[10px]" />Rebook
                         </button>
                       )}
                       {["Confirmed", "Checked In", "Completed"].includes(b.status) && (
                         <button onClick={() => handleDownloadReceipt(b)}
                           disabled={downloadingId === b.bookingId}
-                          className="text-xs bg-sky-100 text-sky-700 px-2 py-1 rounded-lg hover:bg-sky-200 disabled:opacity-50">
+                          title="Download booking confirmation (PDF)"
+                          aria-label={`Download booking confirmation for ${b.id}`}
+                          className="inline-flex items-center gap-1 text-[11px] bg-sky-100 text-sky-700 px-2 py-1 rounded-lg hover:bg-sky-200 disabled:opacity-50 whitespace-nowrap">
                           {downloadingId === b.bookingId
-                            ? <><i className="fas fa-spinner fa-spin mr-1" />Downloading...</>
-                            : <><i className="fas fa-file-pdf mr-1" />Download Confirmation</>}
+                            ? <><i className="fas fa-spinner fa-spin text-[10px]" /><span>…</span></>
+                            : <><i className="fas fa-file-pdf text-[10px]" /><span>PDF</span></>}
                         </button>
                       )}
                     </div>
