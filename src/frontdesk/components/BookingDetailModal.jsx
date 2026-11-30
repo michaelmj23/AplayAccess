@@ -866,6 +866,10 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
         damagesTotal: res.damagesTotal != null ? Number(res.damagesTotal) : booking.damagesTotal,
         fullyPaid: (typeof res.fullyPaid === 'boolean') ? res.fullyPaid : booking.fullyPaid,
         outstanding: (res.outstanding != null) ? Number(res.outstanding) : booking.outstanding,
+        // Keep the running refund ledger local — downstream flows
+        // (cancel extension preview, PaymentPill, Billing paid-so-far)
+        // read it to compute effectivePaid without a refetch.
+        refundAmount: res.refundAmount != null ? Number(res.refundAmount) : booking.refundAmount,
       };
       setBooking(updated);
       onUpdated?.(updated);
@@ -896,6 +900,8 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
         damagesTotal: res.damagesTotal != null ? Number(res.damagesTotal) : Math.max(0, Number(booking.damagesTotal || 0)),
         fullyPaid: (typeof res.fullyPaid === 'boolean') ? res.fullyPaid : booking.fullyPaid,
         outstanding: (res.outstanding != null) ? Number(res.outstanding) : booking.outstanding,
+        // Mirror of handleUpdateDamage — see comment there.
+        refundAmount: res.refundAmount != null ? Number(res.refundAmount) : booking.refundAmount,
       };
       setBooking(updated);
       onUpdated?.(updated);
