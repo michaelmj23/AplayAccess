@@ -825,7 +825,7 @@ export default function MyBookings() {
             <thead className="bg-white">
               <tr>
                 {["Booking ID", "Room Type", "Visit Slot", "Guests", "Total", "Status", "Actions"].map(h => (
-                  <th key={h} className="px-3 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">{h}</th>
+                  <th key={h} className="px-2 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">{h}</th>
                 ))}
               </tr>
             </thead>
@@ -843,7 +843,7 @@ export default function MyBookings() {
                     onClick={onRowActivate}
                     onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onRowActivate(); }}}
                     className={`cursor-pointer hover:bg-slate-50 transition-colors ${b.status === 'Pending' ? 'bg-amber-50/30' : ''}`}>
-                  <td className="px-3 py-4 whitespace-nowrap text-sm text-slate-900 font-medium">
+                  <td className="px-2 py-4 whitespace-nowrap text-sm text-slate-900 font-medium">
                     <div className="flex flex-col gap-1">
                       <span>{b.id}</span>
                       {Number(b.groupSize ?? 1) > 1 && (
@@ -857,7 +857,7 @@ export default function MyBookings() {
                       )}
                     </div>
                   </td>
-                  <td className="px-3 py-4 whitespace-nowrap text-sm text-slate-700">
+                  <td className="px-2 py-4 whitespace-nowrap text-sm text-slate-700">
                     {b.roomType}
                     {b.unitLabel && (
                       <span className="ml-1.5 inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-indigo-100 text-indigo-700 uppercase tracking-wide align-middle">
@@ -865,12 +865,12 @@ export default function MyBookings() {
                       </span>
                     )}
                   </td>
-                  <td className="px-3 py-4 text-sm text-slate-700 whitespace-nowrap">
+                  <td className="px-2 py-4 text-sm text-slate-700 whitespace-nowrap">
                     <div>{fmtDateTime(b.checkIn)}</div>
                     <div className="text-slate-400 text-xs">→ {fmtDateTime(b.checkOut)}</div>
                   </td>
-                  <td className="px-3 py-4 whitespace-nowrap text-sm text-slate-700">{b.guests}</td>
-                  <td className="px-3 py-4 whitespace-nowrap text-sm text-slate-700">
+                  <td className="px-2 py-4 whitespace-nowrap text-sm text-slate-700">{b.guests}</td>
+                  <td className="px-2 py-4 whitespace-nowrap text-sm text-slate-700">
                     {(() => {
                       // Pre-check-in, b.entranceFee = 0. Use effectiveEntrance
                       // so the grand total reflects the REAL all-in cost,
@@ -914,12 +914,13 @@ export default function MyBookings() {
                       );
                     })()}
                   </td>
-                  <td className="px-3 py-4 whitespace-nowrap"><StatusLabel booking={b} /></td>
-                  {/* whitespace-normal so buttons can wrap onto a second row
-                      inside this cell instead of getting clipped by the
-                      narrow column. py-4 shrunk to py-3 to keep the row
-                      height sensible when actions do wrap. */}
-                  <td className="px-3 py-3 text-sm" onClick={e => e.stopPropagation()}>
+                  <td className="px-2 py-4 whitespace-nowrap"><StatusLabel booking={b} /></td>
+                  {/* Actions: tighter px-1.5 on the left (next-column gap
+                      already gives visual separation) and px-1 on the
+                      right so the final button hugs the table edge
+                      instead of leaving ~12 px of dead padding that
+                      clipped Rebook/PDF on narrow desktops. */}
+                  <td className="pl-1.5 pr-1 py-3 text-sm" onClick={e => e.stopPropagation()}>
                     <div className="flex flex-wrap gap-1.5 justify-end">
                       {/* Pending bookings: primary action is Continue Payment
                           (same as clicking the row). Shown first so the CTA
@@ -999,7 +1000,7 @@ export default function MyBookings() {
               })}
               {filtered.length === 0 && !loadError && (
                 <tr>
-                  <td colSpan={7} className="px-3 py-12 text-center">
+                  <td colSpan={7} className="px-2 py-12 text-center">
                     <i className="fas fa-calendar-times text-slate-200 text-4xl mb-3 block" />
                     <p className="text-slate-600 text-sm">
                       {filter !== "all" ? `No ${filter.toLowerCase()} bookings.` : "No bookings found."}
