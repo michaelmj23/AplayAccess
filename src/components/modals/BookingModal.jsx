@@ -975,14 +975,30 @@ export default function BookingModal({ open, onClose, selectedRoom, rooms, onBoo
   const additionalRoomsSubtotal = additionalRoomRows
     .filter(r => r.room)
     .reduce((sum, r) => sum + r.rate * r.nights, 0);
+  // Package addons on the ADDITIONAL rooms. attachPackageAddons runs
+  // per-sibling on the backend (see Api\BookingController::store line
+  // 572) and bumps each sibling's total by its own room's package
+  // sum. Previously only the primary's packageTotal was folded into
+  // discountedTotal, so a group booking Blue Pavilion + Red Pavilion
+  // saw "₱500 videoke" in the modal while the backend quietly charged
+  // ₱500 twice (one per pavilion). The reservation-fee math, Xendit
+  // amount, and SuccessModal totals all used that undercount, so the
+  // guest was told they'd pay less at check-in than what the backend
+  // would actually bill. Match attachPackageAddons's math exactly:
+  // per-sibling price × pivot qty, flat per booking (not scaled by
+  // nights — matches the primary's packageTotal rule).
+  const additionalPackageTotal = additionalRoomObjs.reduce((sum, r) => {
+    const pkgs = (r?.attached_addons ?? []).filter(a => a.relation === 'package');
+    return sum + pkgs.reduce((s, a) => s + (Number(a.price) || 0) * (Number(a.qty) || 1), 0);
+  }, 0);
   const primaryRoomSubtotal = baseRate * effectiveNights;
   const roomSubtotal        = primaryRoomSubtotal + additionalRoomsSubtotal;
   // Discounted room-only subtotal — matches backend `reservation_fee`
   // math which is `pct × (roomSubtotal - discount)`, excluding package.
   const discountedRoom     = Math.max(roomSubtotal - discount, 0);
   // What the guest actually pays for room + bundle: discounted room
-  // + package add-ons + picked optional add-ons.
-  const discountedTotal    = discountedRoom + packageTotal + optionalTotal;
+  // + ALL package add-ons (primary + siblings) + picked optional add-ons.
+  const discountedTotal    = discountedRoom + packageTotal + additionalPackageTotal + optionalTotal;
   // Per-slot reservation fee percentage — owner sets each slot from
   // /owner/settings. Full-payment-at-booking is triggered by EITHER:
   //   (a) the slot pct being set to 100, or
@@ -1867,10 +1883,10 @@ export default function BookingModal({ open, onClose, selectedRoom, rooms, onBoo
                           <span className="opacity-70">Rooms</span>
                           <span className="font-semibold tabular-nums">{formatPHP(roomSubtotal)}</span>
                         </span>
-                        {Number(packageTotal) > 0 && (
+                        {Number(packageTotal + additionalPackageTotal) > 0 && (
                           <span className="inline-flex items-baseline gap-1">
                             <span className="opacity-70">Package</span>
-                            <span className="font-semibold tabular-nums">+{formatPHP(packageTotal)}</span>
+                            <span className="font-semibold tabular-nums">+{formatPHP(packageTotal + additionalPackageTotal)}</span>
                           </span>
                         )}
                         {Number(optionalTotal) > 0 && (
@@ -2906,15 +2922,28 @@ export default function BookingModal({ open, onClose, selectedRoom, rooms, onBoo
                 {/* Package add-ons bundled into the room — e.g. videoke
                     included with Blue Pavilion. Auto-attached on booking
                     creation server-side at these per-room prices. */}
-                {packageTotal > 0 && (
-                  <div className="flex justify-between mb-1 text-sm text-emerald-800 border-t border-blue-200 pt-2 mt-2">
-                    <span className="flex items-center gap-1.5">
-                      <i className="fas fa-box text-[11px] text-emerald-500"></i>
-                      Includes: {packageNames.join(', ')}
-                    </span>
-                    <span className="font-medium">+ {formatPHP(packageTotal)}</span>
-                  </div>
-                )}
+                {(packageTotal + additionalPackageTotal) > 0 && (() => {
+                  // Combined package line for both primary and any
+                  // additional-room siblings. Collect names from every
+                  // selected room so a multi-room booking doesn't
+                  // mysteriously show the extra cost without naming
+                  // what added it.
+                  const siblingPkgNames = additionalRoomObjs.flatMap(r =>
+                    (r?.attached_addons ?? [])
+                      .filter(a => a.relation === 'package')
+                      .map(a => a.name)
+                  );
+                  const allNames = [...packageNames, ...siblingPkgNames];
+                  return (
+                    <div className="flex justify-between mb-1 text-sm text-emerald-800 border-t border-blue-200 pt-2 mt-2">
+                      <span className="flex items-center gap-1.5">
+                        <i className="fas fa-box text-[11px] text-emerald-500"></i>
+                        Includes: {allNames.join(', ')}
+                      </span>
+                      <span className="font-medium">+ {formatPHP(packageTotal + additionalPackageTotal)}</span>
+                    </div>
+                  );
+                })()}
                 {/* Guest-picked optional add-ons (videoke on Patrice
                     etc.). Line itemizes them with qty so the guest sees
                     exactly what they're adding. */}
@@ -3422,15 +3451,23 @@ export default function BookingModal({ open, onClose, selectedRoom, rooms, onBoo
                       </div>
                     </>
                   )}
-                  {packageTotal > 0 && (
-                    <div className="flex justify-between text-emerald-800 border-t border-blue-200 pt-2">
-                      <span className="flex items-center gap-1.5">
-                        <i className="fas fa-box text-[11px] text-emerald-500"></i>
-                        Includes: {packageNames.join(', ')}
-                      </span>
-                      <span className="font-medium">+ {formatPHP(packageTotal)}</span>
-                    </div>
-                  )}
+                  {(packageTotal + additionalPackageTotal) > 0 && (() => {
+                    const siblingPkgNames = additionalRoomObjs.flatMap(r =>
+                      (r?.attached_addons ?? [])
+                        .filter(a => a.relation === 'package')
+                        .map(a => a.name)
+                    );
+                    const allNames = [...packageNames, ...siblingPkgNames];
+                    return (
+                      <div className="flex justify-between text-emerald-800 border-t border-blue-200 pt-2">
+                        <span className="flex items-center gap-1.5">
+                          <i className="fas fa-box text-[11px] text-emerald-500"></i>
+                          Includes: {allNames.join(', ')}
+                        </span>
+                        <span className="font-medium">+ {formatPHP(packageTotal + additionalPackageTotal)}</span>
+                      </div>
+                    );
+                  })()}
                   {optionalTotal > 0 && (
                     <div className="flex justify-between text-indigo-800 border-t border-blue-200 pt-2">
                       <span className="flex items-center gap-1.5">
