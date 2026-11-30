@@ -212,7 +212,13 @@ function BillingDetailDrawer({ booking: b, onClose, onCollect, onDownloadReceipt
   const lateFeeSum     = Number(b.lateFee ?? 0);
   const grandTotal     = Number(b.total ?? 0) + extensionsSum + damagesSum + lateFeeSum + entranceNow;
   const paidSoFar      = Number(b.paidAmount ?? 0);
-  const outstanding    = Math.max(0, grandTotal - paidSoFar);
+  // Refunds (counter cash handed back after cancel-extension or
+  // damage-delete) net off paid_amount to show the resort's ACTUAL
+  // retained revenue. paid_amount itself is never decremented so the
+  // paper trail stays intact — refundAmount is the counter-ledger.
+  const refundAmount   = Number(b.refundAmount ?? 0);
+  const effectivePaid  = Math.max(0, paidSoFar - refundAmount);
+  const outstanding    = Math.max(0, grandTotal - effectivePaid);
   const balanceDue     = outstanding; // legacy alias, kept so downstream JSX reads naturally
 
   return (
@@ -405,6 +411,15 @@ function BillingDetailDrawer({ booking: b, onClose, onCollect, onDownloadReceipt
                         <span>− {fmtMoney(paidSoFar)}</span>
                       </div>
                     )}
+                    {refundAmount > 0 && (
+                      <div className="flex justify-between px-4 py-2.5 border-t border-rose-100 bg-rose-50/50 text-rose-700">
+                        <span className="flex items-center gap-1.5">
+                          <i className="fas fa-rotate-left text-xs"></i>
+                          Refund recorded
+                        </span>
+                        <span>+ {fmtMoney(refundAmount)}</span>
+                      </div>
+                    )}
                     {outstanding > 0 ? (
                       <div className="flex justify-between px-4 py-3 bg-sky-50 text-sky-800 font-bold text-base">
                         <span>Outstanding Balance</span>
@@ -413,7 +428,7 @@ function BillingDetailDrawer({ booking: b, onClose, onCollect, onDownloadReceipt
                     ) : (
                       <div className="flex justify-between px-4 py-3 bg-emerald-50 text-emerald-700 font-semibold">
                         <span>{b.status === 'Completed' ? 'Total Collected' : 'Fully Paid'}</span>
-                        <span>{fmtMoney(paidSoFar)}</span>
+                        <span>{fmtMoney(effectivePaid)}</span>
                       </div>
                     )}
                   </>

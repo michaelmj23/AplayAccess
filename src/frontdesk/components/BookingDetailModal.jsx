@@ -1203,8 +1203,12 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
               const damages    = Number(booking.damagesTotal ?? 0);
               const lateFee    = Number(booking.lateFee ?? 0);
               const grand = Number(booking.total ?? 0) + entranceAmount + extensions + damages + lateFee;
-              const paid = Number(booking.paidAmount ?? booking.reservationFee ?? 0);
-              const balance = Math.max(0, grand - paid);
+              const paid   = Number(booking.paidAmount ?? booking.reservationFee ?? 0);
+              const refund = Number(booking.refundAmount ?? 0);
+              // effectivePaid is what the resort has actually kept; the
+              // balance owed is grand minus that, not minus gross paid.
+              const effectivePaid = Math.max(0, paid - refund);
+              const balance = Math.max(0, grand - effectivePaid);
               const groupGrand = (Number(booking.groupSize ?? 1) > 1 && Array.isArray(booking.groupSiblings))
                 ? booking.groupSiblings.reduce((s, x) => s + Number(x.total ?? 0), 0)
                 : null;
@@ -1258,6 +1262,20 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
                       <span className="text-slate-500">Paid</span>
                       <span className="tabular-nums text-emerald-700 font-medium">{fmtMoney(paid)}</span>
                     </div>
+                    {/* Counter-ledger refund — cash the resort owes back
+                        to the guest from a cancelled extension or a
+                        deleted/shrunk damage. paid_amount stays frozen
+                        as the gross receipt total; refundAmount is the
+                        running offset so net kept = paid - refund. */}
+                    {refund > 0 && (
+                      <div className="flex justify-between text-xs">
+                        <span className="text-rose-600 flex items-center gap-1">
+                          <i className="fas fa-rotate-left text-[10px]"></i>
+                          Refund recorded
+                        </span>
+                        <span className="tabular-nums text-rose-700 font-medium">− {fmtMoney(refund)}</span>
+                      </div>
+                    )}
                     {/* Cash exchange record — snapshot of the LAST cash
                         transaction (walk-in creation or counter collect),
                         not a running total. Backend: WalkInController sets

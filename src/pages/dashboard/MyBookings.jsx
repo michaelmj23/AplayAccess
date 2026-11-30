@@ -1301,7 +1301,15 @@ export default function MyBookings() {
               const lateFee       = Number(selected.lateFee ?? 0);
               const grandTotal    = Number(selected.total ?? 0) + entrance + damages + lateFee;
               const paid          = Number(selected.paidAmount ?? 0);
-              const outstanding   = Math.max(0, grandTotal - paid);
+              // Refunds recorded against the booking (counter cash
+              // handed back after a cancelled extension or a damage
+              // that was deleted after the guest already paid for it).
+              // paid_amount itself stays frozen as the gross receipt
+              // total; the refund offsets what the resort actually
+              // retained. Outstanding must use the NET figure.
+              const refund        = Number(selected.refundAmount ?? 0);
+              const effectivePaid = Math.max(0, paid - refund);
+              const outstanding   = Math.max(0, grandTotal - effectivePaid);
               const fmtPHP        = (n) => `₱${Number(n || 0).toLocaleString()}`;
               const damageCount   = Array.isArray(selected.damages) ? selected.damages.length : 0;
               // Status pill colors. Keeps the modal visually consistent
@@ -1421,6 +1429,15 @@ export default function MyBookings() {
                         <div className="px-4 py-2.5 flex justify-between items-center">
                           <span className="text-slate-600">Paid so far</span>
                           <span className="font-medium tabular-nums text-emerald-700">{fmtPHP(paid)}</span>
+                        </div>
+                      )}
+                      {refund > 0 && (
+                        <div className="px-4 py-2.5 flex justify-between items-center bg-rose-50/40">
+                          <span className="text-rose-700 flex items-center gap-1.5">
+                            <i className="fas fa-rotate-left text-[10px]" aria-hidden="true" />
+                            Refund recorded
+                          </span>
+                          <span className="font-medium tabular-nums text-rose-700">− {fmtPHP(refund)}</span>
                         </div>
                       )}
                       {selected.status === 'Cancelled' && paid > 0 ? (
