@@ -950,24 +950,42 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
   }
 
   // Preview delta computed client-side from the rooms list that's
-  // already loaded — no extra API round-trip needed. Drives the
-  // confirmation modal below.
+  // already loaded — no extra API round-trip needed. Mirrors the
+  // backend transferRoom math exactly: newTotal = max(0,
+  // newRate × nights − discount + amenityTotal) clamped up to
+  // paid_amount. The previous version used `newRate − oldRate` as
+  // the delta, which (a) forgot to multiply by nights (so a 3-night
+  // guest's preview was 1/3 of the real figure) and (b) didn't
+  // reflect the no-refund-on-downgrade clamp — staff was shown
+  // "Balance Δ: 0" for a downgrade even when the clamp held the
+  // total higher than old. Divergence meant staff kept hitting
+  // "unexpected balance" cases at the counter.
   const transferPreview = (() => {
     if (!transferRoomId) return null;
     const target = rooms.find(r => String(r.id) === String(transferRoomId));
     if (!target) return null;
     const oldRoom = rooms.find(r => String(r.id) === String(booking.roomId));
-    const bt = booking.bookingType ?? 'day';
+    const bt     = booking.bookingType ?? 'day';
+    const nights = Math.max(1, Number(booking.nights ?? 1));
     const oldRate = rateFor(oldRoom, bt);
     const newRate = rateFor(target, bt);
-    // Match backend upgrade-only rule: downgrades keep original pricing.
-    const isUpgrade = newRate > oldRate;
+    const amenityTotal = (booking.amenities ?? []).reduce((s, a) => s + Number(a.total ?? 0), 0);
+    const discount = Number(booking.discount ?? 0);
+    const paid     = Number(booking.paidAmount ?? 0);
+    const oldTotal = Number(booking.total ?? 0);
+    const rawNewTotal = Math.max(0, newRate * nights - discount + amenityTotal);
+    const newTotal    = Math.max(rawNewTotal, paid);
+    const balanceChange = newTotal - oldTotal;
+    const isUpgrade = balanceChange > 0.009;
     return {
       targetName: target.name,
       oldRate,
       newRate,
+      nights,
+      oldTotal,
+      newTotal,
       isUpgrade,
-      balanceChange: isUpgrade ? newRate - oldRate : 0,
+      balanceChange,
     };
   })();
 
@@ -989,9 +1007,15 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
       setTransferConfirmOpen(false);
       setTransferRoomId('');
       setTransferUnit(null);
+      const dropped  = Array.isArray(res.droppedFixtures) ? res.droppedFixtures : [];
+      const attached = Array.isArray(res.attachedPackages) ? res.attachedPackages : [];
+      const fixtureBits = [];
+      if (dropped.length)  fixtureBits.push(`dropped ${dropped.join(', ')}`);
+      if (attached.length) fixtureBits.push(`added ${attached.join(', ')}`);
+      const fixtureSuffix = fixtureBits.length ? ` (${fixtureBits.join('; ')})` : '';
       const toastMsg = delta > 0
-        ? `Transferred to ${newRoomName}. +₱${delta.toLocaleString('en-PH', { minimumFractionDigits: 2 })} due at counter.`
-        : `Guest transferred to ${newRoomName}.`;
+        ? `Transferred to ${newRoomName}. +₱${delta.toLocaleString('en-PH', { minimumFractionDigits: 2 })} due at counter.${fixtureSuffix}`
+        : `Guest transferred to ${newRoomName}.${fixtureSuffix}`;
       showToast?.(toastMsg, 'success');
     } catch (err) {
       showToast?.(err?.response?.data?.message ?? 'Transfer failed. Room may be occupied.', 'error');
