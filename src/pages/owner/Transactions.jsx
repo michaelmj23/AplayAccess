@@ -297,9 +297,17 @@ export default function OwnerTransactions() {
     const buckets = { partial: 0, unpaid: 0 };
     for (const b of allBookings) {
       if (["Cancelled", "Completed"].includes(b.status)) continue;
-      // grand must fold extensionsTotal — a Day→Night extension adds
-      // ₱1,500+ that would otherwise ghost out of the Outstanding card.
-      const grand = Number(b.total ?? 0) + Number(b.entranceFee ?? 0) + Number(b.extensionsTotal ?? 0);
+      // grand must fold every post-check-in money column that isn't in
+      // `total` — extensionsTotal (Day→Night extension), lateFee (past-
+      // grace checkout fee), and damagesTotal (counter-recorded damage).
+      // Without lateFee + damagesTotal a Checked-In booking with a
+      // recorded but uncollected damage looked "fully settled" and
+      // ghosted off the Outstanding card.
+      const grand = Number(b.total ?? 0)
+        + Number(b.entranceFee ?? 0)
+        + Number(b.extensionsTotal ?? 0)
+        + Number(b.lateFee ?? 0)
+        + Number(b.damagesTotal ?? 0);
       const owed  = Math.max(0, grand - Number(b.paidAmount ?? 0));
       if (owed <= 0) continue;
       // Partial = has paid something but not everything.
