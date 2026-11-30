@@ -320,7 +320,7 @@ function BillingDetailDrawer({ booking: b, onClose, onCollect, onDownloadReceipt
                   <div key={`dmg-${i}`} className="flex justify-between px-4 py-2.5 border-b text-rose-700 bg-rose-50/50">
                     <span className="flex items-center gap-1.5">
                       <i className="fas fa-exclamation-triangle text-xs"></i>
-                      Damage — {d.description}
+                      Damages — {d.description}
                     </span>
                     <span>+ {fmtMoney(d.amount)}</span>
                   </div>
@@ -1231,7 +1231,7 @@ export default function Billing({ embedded = false }) {
                       <div key={`billing-dmg-${i}`} className="flex justify-between px-4 py-2.5 border-b bg-rose-50 text-rose-800 text-xs">
                         <span className="flex items-center gap-1.5">
                           <i className="fas fa-exclamation-triangle"></i>
-                          Damage — {d.description}
+                          Damages — {d.description}
                         </span>
                         <span className="font-semibold">{fmtMoney(d.amount)}</span>
                       </div>
