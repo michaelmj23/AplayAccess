@@ -793,33 +793,37 @@ export default function OwnerUsers() {
                         </span>
                       </td>
                       <td className="px-6 py-4">
-                        <div className="flex items-center justify-end gap-2">
+                        <div className="flex items-center justify-end gap-1.5 flex-wrap">
                           <button type="button" onClick={() => copyEmail(u.email)} aria-label={`Copy email for ${u.name}`}
                             title="Copy email"
-                            className="h-11 w-11 rounded-lg hover:bg-slate-100 flex items-center justify-center text-slate-600 hover:text-slate-800 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-2">
-                            <i className="fas fa-envelope text-sm" aria-hidden="true"></i>
+                            className="inline-flex items-center gap-1.5 h-9 px-2.5 rounded-lg hover:bg-slate-100 text-slate-600 hover:text-slate-800 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-2">
+                            <i className="fas fa-envelope text-[11px]" aria-hidden="true"></i>
+                            <span>Copy</span>
                           </button>
                           {canEdit(u) && (
                             <button type="button" onClick={() => openEdit(u)} aria-label={`Edit ${u.name}`}
                               title="Edit user"
-                              className="h-11 w-11 rounded-lg hover:bg-sky-50 flex items-center justify-center text-sky-700 hover:text-sky-800 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:ring-offset-2">
-                              <i className="fas fa-pen text-sm" aria-hidden="true"></i>
+                              className="inline-flex items-center gap-1.5 h-9 px-2.5 rounded-lg hover:bg-sky-50 text-sky-700 hover:text-sky-800 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:ring-offset-2">
+                              <i className="fas fa-pen text-[11px]" aria-hidden="true"></i>
+                              <span>Edit</span>
                             </button>
                           )}
                           {canToggleActive(u) && (
                             <button type="button" onClick={() => setConfirmToggle(u)} aria-label={u.is_active ? `Deactivate ${u.name}` : `Activate ${u.name}`}
                               title={u.is_active ? "Deactivate user" : "Activate user"}
-                              className={`h-11 w-11 rounded-lg flex items-center justify-center transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 ${u.is_active
+                              className={`inline-flex items-center gap-1.5 h-9 px-2.5 rounded-lg text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 ${u.is_active
                                 ? "hover:bg-warning-bg text-warning-fg focus-visible:ring-amber-500"
                                 : "hover:bg-success-bg text-success-fg focus-visible:ring-emerald-500"}`}>
-                              <i className={`fas ${u.is_active ? "fa-toggle-off" : "fa-toggle-on"} text-sm`} aria-hidden="true"></i>
+                              <i className={`fas ${u.is_active ? "fa-toggle-off" : "fa-toggle-on"} text-[11px]`} aria-hidden="true"></i>
+                              <span>{u.is_active ? "Deactivate" : "Activate"}</span>
                             </button>
                           )}
                           {canDelete(u) && (
                             <button type="button" onClick={() => setConfirmDelete(u)} aria-label={`Delete ${u.name}`}
                               title="Delete user"
-                              className="h-11 w-11 rounded-lg hover:bg-danger-bg text-danger-fg flex items-center justify-center transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2">
-                              <i className="fas fa-trash text-sm" aria-hidden="true"></i>
+                              className="inline-flex items-center gap-1.5 h-9 px-2.5 rounded-lg hover:bg-danger-bg text-danger-fg text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2">
+                              <i className="fas fa-trash text-[11px]" aria-hidden="true"></i>
+                              <span>Delete</span>
                             </button>
                           )}
                         </div>
@@ -888,30 +892,34 @@ export default function OwnerUsers() {
                           <div className="flex items-center gap-2">
                             <button type="button" onClick={() => copyEmail(u.email)} aria-label={`Copy email for ${u.name}`}
                               title="Copy email"
-                              className="h-11 w-11 rounded-lg hover:bg-slate-100 flex items-center justify-center text-slate-600 hover:text-slate-800 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-2">
-                              <i className="fas fa-envelope text-sm" aria-hidden="true"></i>
+                              className="inline-flex items-center gap-1.5 h-9 px-2.5 rounded-lg hover:bg-slate-100 text-slate-600 hover:text-slate-800 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-2">
+                              <i className="fas fa-envelope text-[11px]" aria-hidden="true"></i>
+                              <span>Copy</span>
                             </button>
                             {canEdit(u) && (
                               <button type="button" onClick={() => openEdit(u)} aria-label={`Edit ${u.name}`}
                                 title="Edit user"
-                                className="h-11 w-11 rounded-lg hover:bg-sky-50 flex items-center justify-center text-sky-700 hover:text-sky-800 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:ring-offset-2">
-                                <i className="fas fa-pen text-sm" aria-hidden="true"></i>
+                                className="inline-flex items-center gap-1.5 h-9 px-2.5 rounded-lg hover:bg-sky-50 text-sky-700 hover:text-sky-800 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:ring-offset-2">
+                                <i className="fas fa-pen text-[11px]" aria-hidden="true"></i>
+                                <span>Edit</span>
                               </button>
                             )}
                             {canToggleActive(u) && (
                               <button type="button" onClick={() => setConfirmToggle(u)} aria-label={u.is_active ? `Deactivate ${u.name}` : `Activate ${u.name}`}
                                 title={u.is_active ? 'Deactivate user' : 'Activate user'}
-                                className={`h-11 w-11 rounded-lg flex items-center justify-center transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 ${u.is_active
+                                className={`inline-flex items-center gap-1.5 h-9 px-2.5 rounded-lg text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 ${u.is_active
                                   ? 'hover:bg-warning-bg text-warning-fg focus-visible:ring-amber-500'
                                   : 'hover:bg-success-bg text-success-fg focus-visible:ring-emerald-500'}`}>
-                                <i className={`fas ${u.is_active ? 'fa-toggle-off' : 'fa-toggle-on'} text-sm`} aria-hidden="true"></i>
+                                <i className={`fas ${u.is_active ? 'fa-toggle-off' : 'fa-toggle-on'} text-[11px]`} aria-hidden="true"></i>
+                                <span>{u.is_active ? 'Deactivate' : 'Activate'}</span>
                               </button>
                             )}
                             {canDelete(u) && (
                               <button type="button" onClick={() => setConfirmDelete(u)} aria-label={`Delete ${u.name}`}
                                 title="Delete user"
-                                className="h-11 w-11 rounded-lg hover:bg-danger-bg text-danger-fg flex items-center justify-center transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2">
-                                <i className="fas fa-trash text-sm" aria-hidden="true"></i>
+                                className="inline-flex items-center gap-1.5 h-9 px-2.5 rounded-lg hover:bg-danger-bg text-danger-fg text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2">
+                                <i className="fas fa-trash text-[11px]" aria-hidden="true"></i>
+                                <span>Delete</span>
                               </button>
                             )}
                           </div>
