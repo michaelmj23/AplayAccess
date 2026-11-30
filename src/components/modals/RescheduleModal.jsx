@@ -262,6 +262,60 @@ export default function RescheduleModal({
   const amenityTotal  = (booking?.amenities ?? []).reduce(
     (sum, a) => sum + Number(a.total ?? 0), 0
   );
+
+  // Backend reschedule performs a fixture swap before recomputing the
+  // total: drops amenities that were fixtures on the OLD room and
+  // aren't on the new room, then auto-attaches new-room packages the
+  // booking doesn't already have. The preview used to ignore both
+  // sides of the swap, so `amenityTotal` reflected the old room's
+  // fixture bill even on a change-of-room reschedule. That made
+  //   (a) Blue Pavilion → Rohan look like an upgrade (+₱500 videoke)
+  //       when the backend would drop the videoke and land at the
+  //       original price, so guests saw a false "not affordable"
+  //       rejection on what was really a lateral move; and
+  //   (b) Rohan → Blue Pavilion look like a lateral when the backend
+  //       would auto-attach a ₱500 videoke, so the picker showed
+  //       Blue Pavilion as "affordable" and the submit then 422'd
+  //       on the server-computed delta.
+  // effectiveAmenityTotalFor mirrors the backend's drop+attach exactly
+  // using the rooms list already loaded, so preview totals and
+  // affordability gates match what the server will compute.
+  const originalRoom = useMemo(
+    () => rooms.find(r => Number(r.id) === Number(booking?.roomId)),
+    [rooms, booking?.roomId]
+  );
+  const effectiveAmenityTotalFor = (targetRoom) => {
+    if (!targetRoom) return amenityTotal;
+    if (Number(targetRoom.id) === Number(booking?.roomId)) return amenityTotal;
+
+    const originalFixtureIds = new Set(
+      (originalRoom?.attached_addons ?? []).map(a => Number(a.id))
+    );
+    const targetAddonIds = new Set(
+      (targetRoom.attached_addons ?? []).map(a => Number(a.id))
+    );
+
+    // Keep amenities that aren't an old-room fixture, or that the
+    // new room also carries as an attached addon.
+    const kept = (booking?.amenities ?? []).filter(a => {
+      const addonId = Number(a.addonId ?? a.addon_id ?? a.id);
+      const wasFixture = originalFixtureIds.has(addonId);
+      return !wasFixture || targetAddonIds.has(addonId);
+    });
+    let total = kept.reduce((s, a) => s + Number(a.total ?? 0), 0);
+
+    // Attach new-room packages not already present. Pivot price × qty,
+    // flat per booking — mirrors attachPackageAddons.
+    const presentAddonIds = new Set(
+      kept.map(a => Number(a.addonId ?? a.addon_id ?? a.id))
+    );
+    for (const pkg of (targetRoom.attached_addons ?? [])) {
+      if (pkg.relation !== 'package') continue;
+      if (presentAddonIds.has(Number(pkg.id))) continue;
+      total += (Number(pkg.price) || 0) * (Number(pkg.qty) || 1);
+    }
+    return total;
+  };
   // ORIGINAL booking's total — this is what "upgrade vs not" is measured
   // against. Reservation-paid guests who shift to the same-rate room on
   // a different date should pass the gate even though their paid_amount
@@ -304,16 +358,21 @@ export default function RescheduleModal({
           // guests whose paid_amount is below the full total.
           affordable: staffMode
             ? rate > 0
-            : (rate > 0 && subtotal - discount + amenityTotal <= originalTotal + 0.01),
+            : (rate > 0 && subtotal - discount + effectiveAmenityTotalFor(r) <= originalTotal + 0.01),
         };
       });
-  }, [rooms, slot, nights, availabilityById, originalTotal, discount, amenityTotal, staffMode]);
+  // effectiveAmenityTotalFor closes over rooms/originalRoom/amenityTotal;
+  // those drive this memo so the shape stays stable across renders.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rooms, slot, nights, availabilityById, originalTotal, discount, amenityTotal, staffMode, originalRoom, booking]);
 
   const targetRoom = displayRooms.find(r => Number(r.id) === Number(targetRoomId));
 
   // Preview math — same formula as backend: roomSubtotal = rate * nights.
+  // Use effectiveAmenityTotalFor so the preview reflects the backend's
+  // fixture swap (drop old, attach new) instead of the pre-swap list.
   const rawNewTotal = targetRoom
-    ? Math.max(0, rateForSlot(targetRoom, slot) * nights - discount + amenityTotal)
+    ? Math.max(0, rateForSlot(targetRoom, slot) * nights - discount + effectiveAmenityTotalFor(targetRoom))
     : 0;
   // D1 clamp still uses paidAmount — a fully-paid guest who downgrades
   // shouldn't get a receipt total below what they already paid.
@@ -328,27 +387,38 @@ export default function RescheduleModal({
   // by. Only meaningful for guests who already paid above the new raw.
   const paidDelta   = rawNewTotal - paidAmount;
 
-  // Flag fixtures the new room doesn't support. Mirror the backend
-  // drop logic so the preview warns correctly.
+  // Fixtures the new room doesn't have — exact mirror of the backend
+  // drop list using the ORIGINAL room's attached_addons as the fixture
+  // source of truth (previously hardcoded to /videoke|karaoke/ which
+  // missed every other attachment type). Pairs with addedPackageNames
+  // below so the preview can tell the user both sides of the swap.
   const droppedFixtureNames = useMemo(() => {
     if (!targetRoom || !booking) return [];
-    if (Number(targetRoom.id) === Number(booking.roomId)) return []; // same room, nothing dropped
+    if (Number(targetRoom.id) === Number(booking.roomId)) return [];
+    const originalFixtureIds = new Set(
+      (originalRoom?.attached_addons ?? []).map(a => Number(a.id))
+    );
     const targetAddonIds = new Set((targetRoom.attached_addons ?? []).map(a => Number(a.id)));
-    const bookedFixtures = (booking.amenities ?? []).filter(a => {
-      // Fixture = attached_addon on the ORIGINAL room (we don't have
-      // that here directly, but any amenity with addonId that isn't
-      // in the shared-pool addons would be a fixture — approximate
-      // by: if the target room has it, we keep it; otherwise it's
-      // either shared-pool or a fixture. We only warn about those
-      // whose name contains "Videoke" or similar — safer to warn
-      // for anything not on the new room's attached list that we
-      // can't definitely classify as shared-pool).
-      // For now: warn if addon is not in target room's fixtures AND
-      // the name matches a known fixture pattern. Conservative.
-      const addonId = Number(a.addonId ?? a.id);
-      return !targetAddonIds.has(addonId) && /videoke|karaoke/i.test(a.name || '');
-    });
-    return bookedFixtures.map(a => a.name);
+    return (booking.amenities ?? [])
+      .filter(a => {
+        const addonId = Number(a.addonId ?? a.addon_id ?? a.id);
+        return originalFixtureIds.has(addonId) && !targetAddonIds.has(addonId);
+      })
+      .map(a => a.name);
+  }, [targetRoom, booking, originalRoom]);
+
+  // Packages the new room auto-attaches on arrival — surface these
+  // so the guest knows the preview balance includes them and can't
+  // claim surprise at check-in.
+  const addedPackageNames = useMemo(() => {
+    if (!targetRoom || !booking) return [];
+    if (Number(targetRoom.id) === Number(booking.roomId)) return [];
+    const presentIds = new Set((booking.amenities ?? []).map(a =>
+      Number(a.addonId ?? a.addon_id ?? a.id)
+    ));
+    return (targetRoom.attached_addons ?? [])
+      .filter(a => a.relation === 'package' && !presentIds.has(Number(a.id)))
+      .map(a => a.name);
   }, [targetRoom, booking]);
 
   // Submit guards — wraps all the UI gates in one predicate.
@@ -704,6 +774,12 @@ export default function RescheduleModal({
               <p className="mt-2 text-[11px] text-rose-700 bg-rose-50 border border-rose-200 rounded px-2 py-1.5">
                 <i className="fas fa-triangle-exclamation mr-1" aria-hidden="true"></i>
                 The new room doesn't include: {droppedFixtureNames.join(", ")}. These will be removed from your booking.
+              </p>
+            )}
+            {addedPackageNames.length > 0 && (
+              <p className="mt-2 text-[11px] text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-2 py-1.5">
+                <i className="fas fa-box mr-1" aria-hidden="true"></i>
+                The new room includes: {addedPackageNames.join(", ")}. Already folded into the balance above.
               </p>
             )}
           </div>
