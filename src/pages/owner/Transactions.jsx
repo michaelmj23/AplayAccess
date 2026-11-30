@@ -14,25 +14,26 @@ ChartJS.register(CategoryScale, LinearScale, BarElement, Tooltip, Legend);
 const fmt = (v) => `₱${Number(v || 0).toLocaleString("en-PH")}`;
 const esc = (s) => String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
 
-// Money actually collected for a booking. paidAmount is the backend's
-// single source of truth — maintained by the payment webhook,
+// Money actually KEPT for a booking. paidAmount is the backend's
+// single source of truth (maintained by the payment webhook,
 // collectPayment, and walk-in creation; recomputed when fees change
-// post-payment. Since the backend always emits paidAmount as a number
-// (via `(float) ($b->paid_amount ?? 0)`), the `!= null` check always
-// succeeds and the fallback below is dead code in practice. Kept as
-// defensive scaffolding for older client builds talking to newer
-// backends, but the Cancelled branch no longer returns reservationFee:
-// that column is the QUOTED upfront charge, not the collected amount,
-// and using it would double-count forfeited revenue when paidAmount
-// is genuinely 0.
+// post-payment); refundAmount is the counter-ledger of cash the
+// resort owes back (damage deleted post-payment, extension
+// cancelled after collect). Reports/Transactions are cash-based per
+// CLAUDE.md — the right number for the owner is NET of refunds, not
+// gross receipts, so the Revenue Collected KPI and the per-row
+// Collected column both subtract here. paidAmount itself never
+// decrements (paper trail stays intact).
 function collectedAmt(b) {
   if (!b) return 0;
-  if (b.paidAmount != null) return Number(b.paidAmount);
+  const refund = Number(b.refundAmount || 0);
+  if (b.paidAmount != null) return Math.max(0, Number(b.paidAmount) - refund);
   if (b.status === "Completed" || b.fullyPaid) {
-    return Number(b.total || 0)
+    return Math.max(0, Number(b.total || 0)
       + Number(b.entranceFee || 0)
       + Number(b.damagesTotal || 0)
-      + Number(b.lateFee || 0);
+      + Number(b.lateFee || 0)
+      - refund);
   }
   return 0;
 }
@@ -541,7 +542,15 @@ export default function OwnerTransactions() {
                       // but we only collected ₱300".
                       const entrance   = Number(b.entranceFee ?? 0);
                       const extensions = Number(b.extensionsTotal ?? 0);
-                      const grandTotal = Number(b.total ?? 0) + entrance + extensions;
+                      const damages    = Number(b.damagesTotal ?? 0);
+                      const lateFee    = Number(b.lateFee ?? 0);
+                      // grandTotal must mirror Booking::grandTotal() —
+                      // room + entrance + extensions + damages +
+                      // lateFee. Omitting damages + lateFee made a
+                      // Checked-In booking with a recorded damage
+                      // render "fully paid" at the row level (and the
+                      // "₱N quoted" subtitle lied by the same gap).
+                      const grandTotal = Number(b.total ?? 0) + entrance + extensions + damages + lateFee;
                       const collected  = collectedAmt(b);
                       const isCancelled    = b.status === 'Cancelled';
                       const isFullyPaid    = collected > 0 && collected + 0.01 >= grandTotal;
@@ -648,7 +657,12 @@ export default function OwnerTransactions() {
               {currentRows.map((b) => {
                 const entrance      = Number(b.entranceFee ?? 0);
                 const extensions    = Number(b.extensionsTotal ?? 0);
-                const grandTotal    = Number(b.total ?? 0) + entrance + extensions;
+                const damages       = Number(b.damagesTotal ?? 0);
+                const lateFee       = Number(b.lateFee ?? 0);
+                // Mirror Booking::grandTotal(); see the matching
+                // comment in the desktop row above for why damages +
+                // lateFee can't be skipped here.
+                const grandTotal    = Number(b.total ?? 0) + entrance + extensions + damages + lateFee;
                 const collected     = collectedAmt(b);
                 const isCancelled   = b.status === 'Cancelled';
                 const isFullyPaid   = collected > 0 && collected + 0.01 >= grandTotal;

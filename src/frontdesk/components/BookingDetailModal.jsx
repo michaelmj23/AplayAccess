@@ -852,11 +852,25 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
         damagesTotal: res.damagesTotal != null ? Number(res.damagesTotal) : (Number(booking.damagesTotal || 0) + Number(newRow.amount)),
         fullyPaid: (typeof res.fullyPaid === 'boolean') ? res.fullyPaid : booking.fullyPaid,
         outstanding: (res.outstanding != null) ? Number(res.outstanding) : booking.outstanding,
+        // Backend may drain refund_amount against this new charge if
+        // the booking was carrying an unreconciled overpayment. Thread
+        // the updated value so the drawer re-renders with the correct
+        // "Refund recorded" row immediately.
+        refundAmount: res.refundAmount != null ? Number(res.refundAmount) : booking.refundAmount,
       };
       setBooking(updated);
       onUpdated?.(updated);
       setAddingDamage(null);
-      showToast?.('Damage recorded.', 'success');
+      // When the backend absorbed part of a prior refund into this
+      // new charge, surface the net effect so staff know the refund
+      // owed just shrank by the absorbed amount.
+      const absorbed = Number(res.refundAbsorbed ?? 0);
+      showToast?.(
+        absorbed > 0.01
+          ? `Damage recorded. ₱${absorbed.toLocaleString('en-PH', { minimumFractionDigits: 2 })} applied from prior overpayment — refund owed reduced.`
+          : 'Damage recorded.',
+        'success'
+      );
     } catch (err) {
       showToast?.(err?.response?.data?.message || 'Failed to record damage.', 'error');
     } finally { setDamageLoading(false); }
@@ -890,16 +904,21 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
       setBooking(updated);
       onUpdated?.(updated);
       setEditingDamage(null);
-      // Backend records a refund when the guest already paid for the
-      // bigger damage amount and staff edited it down — surface the
-      // refund so cash can be handed back right then.
-      const refund = Number(res.refundRecorded ?? 0);
-      showToast?.(
-        refund > 0.01
-          ? `Damage updated. ₱${refund.toLocaleString('en-PH', { minimumFractionDigits: 2 })} refund due — please hand back cash to guest.`
-          : 'Damage updated.',
-        'success'
-      );
+      // Edit down → refund recorded; edit up with prior refund → part
+      // of that refund absorbed into the new charge. Only one side can
+      // fire per request (shrinkage vs growth are mutually exclusive)
+      // so a single toast picks whichever happened.
+      const refund   = Number(res.refundRecorded ?? 0);
+      const absorbed = Number(res.refundAbsorbed ?? 0);
+      let toastText;
+      if (refund > 0.01) {
+        toastText = `Damage updated. ₱${refund.toLocaleString('en-PH', { minimumFractionDigits: 2 })} refund due — please hand back cash to guest.`;
+      } else if (absorbed > 0.01) {
+        toastText = `Damage updated. ₱${absorbed.toLocaleString('en-PH', { minimumFractionDigits: 2 })} applied from prior overpayment — refund owed reduced.`;
+      } else {
+        toastText = 'Damage updated.';
+      }
+      showToast?.(toastText, 'success');
     } catch (err) {
       showToast?.(err?.response?.data?.message || 'Failed to update damage.', 'error');
     } finally { setDamageLoading(false); }

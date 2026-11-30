@@ -22,6 +22,13 @@ ChartJS.register(CategoryScale, LinearScale, BarElement, PointElement, LineEleme
 
 const fmt = (v) => `₱${Number(v || 0).toLocaleString("en-PH", { minimumFractionDigits: 0 })}`;
 const esc = (s) => String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
+// Net cash the resort KEPT on a booking = gross paid minus any refund
+// already written to the counter-ledger. CLAUDE.md revenue note:
+// Reports/Transactions are cash-based — the right figure to show the
+// owner is net of refunds, not gross receipts. paid_amount itself
+// never decrements (paper trail), so the subtraction has to happen
+// at read time everywhere a "revenue" number is rolled up.
+const netCollected = (b) => Math.max(0, Number(b?.paidAmount ?? 0) - Number(b?.refundAmount ?? 0));
 
 const MONTH_NAMES = ["January","February","March","April","May","June","July","August","September","October","November","December"];
 const ROOM_COLORS = ["rgba(59,130,246,0.7)","rgba(16,185,129,0.7)","rgba(251,191,36,0.7)","rgba(139,92,246,0.7)","rgba(236,72,153,0.7)"];
@@ -40,7 +47,7 @@ function printReport({ bookings, active, revenue, forfeited, forfeitedCount, avg
   // stay-producing revenue by stay-producing bookings — otherwise the
   // forfeited portion inflates the per-room average even though
   // cancelled bookings don't contribute to room occupancy.
-  const activeRevenue = active.reduce((s, b) => s + Number(b.paidAmount ?? 0), 0);
+  const activeRevenue = active.reduce((s, b) => s + netCollected(b), 0);
   const roomRows = roomTypes.map((r, i) => roomBookings[i] > 0 ? `<tr><td>${esc(r)}</td><td style="text-align:center">${roomBookings[i]}</td><td style="text-align:right">₱${fmtN(roomRevenue[i])}</td><td style="text-align:right">₱${fmtN(Math.round(roomRevenue[i]/roomBookings[i]))}</td></tr>` : '').join('');
   // Booking details row — adds a Collected column that shows
   // paid_amount (highlighted emerald when > 0) so readers can trace the
@@ -48,7 +55,7 @@ function printReport({ bookings, active, revenue, forfeited, forfeitedCount, avg
   // Room Total stays struck-through (historical quoted value) while
   // Collected reflects the actual money retained.
   const bookingRows = bookings.map(b => {
-    const collected = Number(b.paidAmount ?? 0);
+    const collected = netCollected(b);
     const dim = b.status === 'Cancelled' ? ' style="color:#94a3b8"' : '';
     const collectedCell = collected > 0
       ? `<td style="text-align:right;color:#059669;font-weight:bold">₱${fmtN(collected)}</td>`
@@ -154,7 +161,7 @@ export default function OwnerReports() {
   // ones that forfeited their reservation fee. Abandoned cancellations
   // contribute ₱0 naturally (paid_amount = 0), so no status filter is
   // needed. This matches the backend Stats + Analytics-overview numbers.
-  const revenue        = useMemo(() => bookings.reduce((s, b) => s + Number(b.paidAmount ?? 0), 0), [bookings]);
+  const revenue        = useMemo(() => bookings.reduce((s, b) => s + netCollected(b), 0), [bookings]);
   // Active-only revenue (excludes cancelled bookings' forfeited fees).
   // Used by the Monthly Booking Details tfoot — the label there is
   // "Total (excl. cancelled)" AND cancelled rows render their paidAmount
@@ -163,7 +170,7 @@ export default function OwnerReports() {
   // rows) which contradicted both. `revenue` itself stays as-is for the
   // Total Revenue summary card + Revenue-by-Room block, where the
   // "incl. forfeited" label makes the inclusion honest.
-  const activeRevenue  = useMemo(() => active.reduce((s, b) => s + Number(b.paidAmount ?? 0), 0), [active]);
+  const activeRevenue  = useMemo(() => active.reduce((s, b) => s + netCollected(b), 0), [active]);
   // Forfeited portion of the above — purely informational, so the owner
   // can see how much of total revenue came from cancellations rather
   // than actual stays. Shown as its own card below.
@@ -192,7 +199,7 @@ export default function OwnerReports() {
     bookings.forEach((b) => {
       if (!b.checkIn) return;
       const day = parseInt(b.checkIn.split("-")[2], 10);
-      map[day] = (map[day] ?? 0) + Number(b.paidAmount ?? 0);
+      map[day] = (map[day] ?? 0) + netCollected(b);
     });
     return Array.from({ length: daysInMonth }, (_, i) => ({
       day: i + 1,
@@ -226,7 +233,7 @@ export default function OwnerReports() {
   // produce a stay for that room.
   const roomTypes    = useMemo(() => [...new Set(bookings.map((b) => b.room))], [bookings]);
   const roomRevenue  = useMemo(() => roomTypes.map((r) =>
-    bookings.filter((b) => b.room === r).reduce((s, b) => s + Number(b.paidAmount ?? 0), 0)
+    bookings.filter((b) => b.room === r).reduce((s, b) => s + netCollected(b), 0)
   ), [roomTypes, bookings]);
   const roomBookings = useMemo(() => roomTypes.map((r) => active.filter((b) => b.room === r).length), [roomTypes, active]);
 
@@ -656,8 +663,8 @@ export default function OwnerReports() {
                           forfeited fee with line-through since it's excluded
                           from the footer. */}
                       {b.status === "Cancelled"
-                        ? <span className="line-through text-slate-400">{fmt(Number(b.paidAmount ?? 0))}</span>
-                        : fmt(Number(b.paidAmount ?? 0))}
+                        ? <span className="line-through text-slate-400">{fmt(netCollected(b))}</span>
+                        : fmt(netCollected(b))}
                     </td>
                     <td className="px-6 py-3">
                       <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-semibold ${STATUS_CLASSES[b.status] || "bg-gray-100 text-gray-800"}`}>
@@ -687,7 +694,7 @@ export default function OwnerReports() {
           ) : (
             <ul className="md:hidden space-y-3 p-4">
               {paginated.map((b) => {
-                const collected = Number(b.paidAmount ?? 0);
+                const collected = netCollected(b);
                 const isCancelled = b.status === 'Cancelled';
                 return (
                   <li key={b.id} className="rounded-xl border border-slate-200 bg-white shadow-sm p-4">
