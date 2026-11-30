@@ -351,9 +351,19 @@ export default function Bookings({ embedded = false }) {
       else if (sortBy === 'Payment')    {
         // Sort by outstanding (DESC-friendly semantics): paid / completed
         // rows sort as 0 so the column surfaces "what still needs
-        // collecting" at the top when clicked descending.
+        // collecting" at the top when clicked descending. Outstanding
+        // must fold damagesTotal + lateFee — a Checked-In guest with
+        // a recorded damage would otherwise sort as 0 and drop out of
+        // the "needs collecting" top.
         if (b.status === 'Completed' || b.status === 'Cancelled' || b.fullyPaid) key = 0;
-        else key = Math.max(0, Number(b.total ?? 0) + Number(b.extensionsTotal ?? 0) + calcEntrance(b, entranceRates) - Number(b.paidAmount ?? 0));
+        else key = Math.max(0,
+          Number(b.total ?? 0)
+          + Number(b.extensionsTotal ?? 0)
+          + Number(b.damagesTotal ?? 0)
+          + Number(b.lateFee ?? 0)
+          + calcEntrance(b, entranceRates)
+          - Number(b.paidAmount ?? 0)
+        );
       }
       else if (sortBy === 'Status')     key = STATUS_ORDER[b.status] ?? 5;
       else                              key = '';
@@ -409,11 +419,14 @@ export default function Bookings({ embedded = false }) {
       const total            = sorted.reduce((s, x) => s + Number(x.total || 0), 0);
       const paidAmount       = sorted.reduce((s, x) => s + Number(x.paidAmount || 0), 0);
       const entranceFee      = sorted.reduce((s, x) => s + Number(x.entranceFee || 0), 0);
-      // Fold sibling stay-extensions into the group outstanding so a
-      // multi-room reservation where any sibling got extended doesn't
-      // under-report its balance in the collapsed row.
+      // Fold every post-check-in money column into the group outstanding
+      // so a multi-room reservation where any sibling got extended OR
+      // had a damage/late fee recorded doesn't under-report its balance
+      // in the collapsed row.
       const extensionsTotal  = sorted.reduce((s, x) => s + Number(x.extensionsTotal || 0), 0);
-      const outstanding      = Math.max(0, total + entranceFee + extensionsTotal - paidAmount);
+      const damagesTotal     = sorted.reduce((s, x) => s + Number(x.damagesTotal || 0), 0);
+      const lateFee          = sorted.reduce((s, x) => s + Number(x.lateFee || 0), 0);
+      const outstanding      = Math.max(0, total + entranceFee + extensionsTotal + damagesTotal + lateFee - paidAmount);
       const fullyPaid   = sorted.every(x => x.fullyPaid);
       const names = sorted.map(x => x.roomType).filter(Boolean);
       const roomDisplay = names.length <= 2
@@ -608,7 +621,7 @@ export default function Bookings({ embedded = false }) {
                     // balance. Extensions must fold in here or a
                     // Day→Night extended booking confirm dialog
                     // under-reports what's actually owed.
-                    ['Total',      fmtMoney(Number(b.total ?? 0) + Number(b.extensionsTotal ?? 0) + calcEntrance(b, entranceRates))],
+                    ['Total',      fmtMoney(Number(b.total ?? 0) + Number(b.extensionsTotal ?? 0) + Number(b.damagesTotal ?? 0) + Number(b.lateFee ?? 0) + calcEntrance(b, entranceRates))],
                   ].map(([label, val]) => (
                     <div key={label} className="flex justify-between px-4 py-2">
                       <span className="text-slate-600">{label}</span>

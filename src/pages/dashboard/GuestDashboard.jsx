@@ -567,7 +567,7 @@ export default function GuestDashboard() {
                     </div>
                     <div className="flex items-center justify-between gap-3 flex-wrap">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-sm font-bold text-slate-900 tabular-nums">{"\u20B1"}{(Number(b.total ?? 0) + Number(b.entranceFee ?? 0)).toLocaleString()}</span>
+                        <span className="text-sm font-bold text-slate-900 tabular-nums">{"\u20B1"}{(Number(b.total ?? 0) + Number(b.entranceFee ?? 0) + Number(b.damagesTotal ?? 0) + Number(b.lateFee ?? 0)).toLocaleString()}</span>
                         {b.promoCode && (
                           <span className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-emerald-50 text-emerald-700 text-xs rounded font-medium">
                             <i className="fas fa-tag text-[9px]" aria-hidden="true"></i>{b.promoCode}
@@ -662,7 +662,7 @@ export default function GuestDashboard() {
                   </div>
                   <div className="flex items-center justify-between gap-3 flex-wrap">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-sm font-bold text-slate-900 tabular-nums">{"\u20B1"}{(Number(b.total ?? 0) + Number(b.entranceFee ?? 0)).toLocaleString()}</span>
+                      <span className="text-sm font-bold text-slate-900 tabular-nums">{"\u20B1"}{(Number(b.total ?? 0) + Number(b.entranceFee ?? 0) + Number(b.damagesTotal ?? 0) + Number(b.lateFee ?? 0)).toLocaleString()}</span>
                       {b.promoCode && (
                         <span className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-emerald-50 text-emerald-700 text-xs rounded font-medium">
                           <i className="fas fa-tag text-[9px]" aria-hidden="true"></i>{b.promoCode}

@@ -272,14 +272,19 @@ export default function OwnerDashboard() {
   // (matching the Revenue Collected KPI, not gross booking value).
   const revBreakdown = useMemo(() => {
     let room = 0, entrance = 0, addons = 0, promos = 0;
+    let damages = 0, lateFees = 0;
     activeBookings.forEach(b => {
-      // Grand must include extensionsTotal — a Day→Night extension's
-      // ₱1,500 is real collected money. Without this, the fully-paid
-      // gate still passes (paid ≥ room+entrance), but the donut
-      // silently underreports collected revenue by the extension
-      // amount because no slice absorbs it.
+      // Grand must include every post-check-in money column so the
+      // fully-paid gate reflects what the guest really paid for:
+      // extensions (Day→Night extensions), damages (broken items
+      // settled at the counter), late fees (overstay charges), and
+      // entrance. Without these, paid ≥ room+entrance passed too
+      // easily and the donut silently under-reported collected
+      // revenue by the extra-column sum.
       const extensions = Number(b.extensionsTotal ?? 0);
-      const grand = Number(b.total ?? 0) + Number(b.entranceFee ?? 0) + extensions;
+      const damagesBk  = Number(b.damagesTotal ?? 0);
+      const lateFeeBk  = Number(b.lateFee ?? 0);
+      const grand = Number(b.total ?? 0) + Number(b.entranceFee ?? 0) + extensions + damagesBk + lateFeeBk;
       const paid  = Number(b.paidAmount ?? 0);
       if (paid <= 0 || paid + 0.01 < grand) return; // skip unpaid + partial
       const amenityTotal = Array.isArray(b.amenities)
@@ -292,15 +297,20 @@ export default function OwnerDashboard() {
       entrance += Number(b.entranceFee ?? 0);
       addons   += amenityTotal;
       promos   += disc;
+      damages  += damagesBk;
+      lateFees += lateFeeBk;
     });
-    return { room: Math.max(room, 0), entrance, addons, promos };
+    return { room: Math.max(room, 0), entrance, addons, promos, damages, lateFees };
   }, [activeBookings]);
 
-  const revGrand = revBreakdown.room + revBreakdown.entrance + revBreakdown.addons;
+  const revGrand = revBreakdown.room + revBreakdown.entrance + revBreakdown.addons
+    + revBreakdown.damages + revBreakdown.lateFees;
   const revSlices = useMemo(() => [
     { label: 'Room Rates',    value: revBreakdown.room,     color: '#3b82f6', icon: 'fa-bed' },
     { label: 'Entrance Fees', value: revBreakdown.entrance, color: '#10b981', icon: 'fa-ticket' },
     { label: 'Add-ons',       value: revBreakdown.addons,   color: '#f59e0b', icon: 'fa-concierge-bell' },
+    { label: 'Damage Charges', value: revBreakdown.damages, color: '#f43f5e', icon: 'fa-triangle-exclamation' },
+    { label: 'Late Fees',      value: revBreakdown.lateFees, color: '#f97316', icon: 'fa-clock' },
   ].filter(s => s.value > 0), [revBreakdown]);
 
   const doughnutData = useMemo(() => ({

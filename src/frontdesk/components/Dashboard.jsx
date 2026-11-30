@@ -112,7 +112,15 @@ export default function Dashboard() {
     // (forfeited deposits are revenue, not collectible balances) — same
     // contract the Billing "Overdue Collections" tile uses.
     const outstandingOf = (b) => {
-      const grand = Number(b.total ?? 0) + Number(b.extensionsTotal ?? 0) + Number(b.entranceFee ?? 0);
+      // Every post-check-in money column counts: extensions, damages,
+      // late fee, entrance. Previously only extensions+entrance landed
+      // here, so a Checked-In guest with an unpaid damage dropped out
+      // of "Pending Collection" / "Overdue Collections" KPIs.
+      const grand = Number(b.total ?? 0)
+        + Number(b.extensionsTotal ?? 0)
+        + Number(b.damagesTotal ?? 0)
+        + Number(b.lateFee ?? 0)
+        + Number(b.entranceFee ?? 0);
       return Math.max(0, grand - Number(b.paidAmount ?? 0));
     };
     const contributing = todayBookings.filter(b => b.status !== 'No-Show' && b.status !== 'Cancelled' && outstandingOf(b) > 0);

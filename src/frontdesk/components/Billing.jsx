@@ -764,12 +764,22 @@ export default function Billing({ embedded = false }) {
     else if (sortBy === 'Booking Total') { aVal = Number(a.total ?? 0);            bVal = Number(b.total ?? 0); }
     else if (sortBy === 'To Collect') {
       // Paid rows sort as 0 (nothing to collect); unpaid rows sort by
-      // outstanding (room + entrance − already-paid). Cancelled rows
-      // carry the forfeited reservation-fee amount so they group with
+      // outstanding — room + extensions + entrance + damages + late
+      // fee minus paidAmount. Missing damagesTotal / lateFee meant a
+      // row with a recorded damage sorted as 0 even though staff
+      // actually needed to collect for it. Cancelled rows carry the
+      // forfeited reservation-fee amount so they group with
       // zero-collect rows, not at the top.
       const outstanding = (x) => {
         if (x.status === 'Completed' || x.status === 'Cancelled' || x.fullyPaid) return 0;
-        return Math.max(0, Number(x.total ?? 0) + Number(x.extensionsTotal ?? 0) + calcEntrance(x, entranceRates) - Number(x.paidAmount ?? 0));
+        return Math.max(0,
+          Number(x.total ?? 0)
+          + Number(x.extensionsTotal ?? 0)
+          + Number(x.damagesTotal ?? 0)
+          + Number(x.lateFee ?? 0)
+          + calcEntrance(x, entranceRates)
+          - Number(x.paidAmount ?? 0)
+        );
       };
       aVal = outstanding(a); bVal = outstanding(b);
     }
@@ -802,8 +812,20 @@ export default function Billing({ embedded = false }) {
   // uses (fb69c53), kept here so both surfaces agree on what counts
   // as overdue.
   const { todayConfirmed, todayCompleted, todayCancelled, revenueToday, overdueCollections } = useMemo(() => {
+    // Overdue / awaiting-collection math must fold every post-check-in
+    // money column — damages + late fee were missing, so a Checked-In
+    // guest with an uncollected ₱500 damage silently dropped out of
+    // the Overdue KPI count and the "Awaiting payment collection"
+    // list even though staff still needed to settle that balance.
     const outstandingFor = b =>
-      Math.max(0, Number(b.total ?? 0) + Number(b.extensionsTotal ?? 0) + calcEntrance(b, entranceRates) - Number(b.paidAmount ?? 0));
+      Math.max(0,
+        Number(b.total ?? 0)
+        + Number(b.extensionsTotal ?? 0)
+        + Number(b.damagesTotal ?? 0)
+        + Number(b.lateFee ?? 0)
+        + calcEntrance(b, entranceRates)
+        - Number(b.paidAmount ?? 0)
+      );
     // "Awaiting payment collection" is strictly what the counter can
     // settle TODAY — a guest paid their online reservation fee for next
     // week has an outstanding balance, but there's nobody at the desk
@@ -857,7 +879,14 @@ export default function Billing({ embedded = false }) {
   // future booking (rare) is still reachable via "Search past".
   const upcomingOutstanding = useMemo(() => {
     const outstandingFor = b =>
-      Math.max(0, Number(b.total ?? 0) + Number(b.extensionsTotal ?? 0) + calcEntrance(b, entranceRates) - Number(b.paidAmount ?? 0));
+      Math.max(0,
+        Number(b.total ?? 0)
+        + Number(b.extensionsTotal ?? 0)
+        + Number(b.damagesTotal ?? 0)
+        + Number(b.lateFee ?? 0)
+        + calcEntrance(b, entranceRates)
+        - Number(b.paidAmount ?? 0)
+      );
     const horizon = new Date(today);
     horizon.setDate(horizon.getDate() + 14);
     // Collapse groups first so prepayments land as one row per
@@ -1564,7 +1593,9 @@ export default function Billing({ embedded = false }) {
             <ul className="space-y-3">
               {todayConfirmed.map(b => {
                 const paid       = Number(b.paidAmount ?? 0);
-                const grand      = Number(b.total ?? 0) + Number(b.extensionsTotal ?? 0) + calcEntrance(b, entranceRates);
+                const grand      = Number(b.total ?? 0) + Number(b.extensionsTotal ?? 0)
+                                    + Number(b.damagesTotal ?? 0) + Number(b.lateFee ?? 0)
+                                    + calcEntrance(b, entranceRates);
                 const toCollect  = Math.max(0, grand - paid);
                 const guestLabel = walkInName(b);
                 const openDetail = () => setSelected(b);
@@ -1642,7 +1673,9 @@ export default function Billing({ embedded = false }) {
                           <ul className="border-t border-sky-200 bg-white divide-y divide-slate-100">
                             {b.groupRows.map(sibling => {
                               const sPaid  = Number(sibling.paidAmount ?? 0);
-                              const sGrand = Number(sibling.total ?? 0) + Number(sibling.extensionsTotal ?? 0) + calcEntrance(sibling, entranceRates);
+                              const sGrand = Number(sibling.total ?? 0) + Number(sibling.extensionsTotal ?? 0)
+                                              + Number(sibling.damagesTotal ?? 0) + Number(sibling.lateFee ?? 0)
+                                              + calcEntrance(sibling, entranceRates);
                               const sOut   = Math.max(0, sGrand - sPaid);
                               return (
                                 <li
@@ -1788,7 +1821,9 @@ export default function Billing({ embedded = false }) {
               <ul id="upcoming-outstanding-list" className="border-t border-slate-100 divide-y divide-slate-100">
                 {upcomingOutstanding.map(b => {
                   const paid       = Number(b.paidAmount ?? 0);
-                  const grand      = Number(b.total ?? 0) + Number(b.extensionsTotal ?? 0) + calcEntrance(b, entranceRates);
+                  const grand      = Number(b.total ?? 0) + Number(b.extensionsTotal ?? 0)
+                                      + Number(b.damagesTotal ?? 0) + Number(b.lateFee ?? 0)
+                                      + calcEntrance(b, entranceRates);
                   const toCollect  = Math.max(0, grand - paid);
                   const guestLabel = walkInName(b);
                   const openDetail = () => setSelected(b);
@@ -1839,7 +1874,9 @@ export default function Billing({ embedded = false }) {
                           <ul className="border-t border-slate-100 divide-y divide-slate-100 bg-slate-50/40">
                             {b.groupRows.map(sibling => {
                               const sPaid  = Number(sibling.paidAmount ?? 0);
-                              const sGrand = Number(sibling.total ?? 0) + Number(sibling.extensionsTotal ?? 0) + calcEntrance(sibling, entranceRates);
+                              const sGrand = Number(sibling.total ?? 0) + Number(sibling.extensionsTotal ?? 0)
+                                              + Number(sibling.damagesTotal ?? 0) + Number(sibling.lateFee ?? 0)
+                                              + calcEntrance(sibling, entranceRates);
                               const sOut   = Math.max(0, sGrand - sPaid);
                               return (
                                 <li
@@ -2381,7 +2418,9 @@ export default function Billing({ embedded = false }) {
                   </p>
                   <ul className="space-y-2">
                     {pastResults.map(b => {
-                      const grand       = Number(b.total ?? 0) + Number(b.extensionsTotal ?? 0) + Number(b.entranceFee ?? 0);
+                      const grand       = Number(b.total ?? 0) + Number(b.extensionsTotal ?? 0)
+                                           + Number(b.damagesTotal ?? 0) + Number(b.lateFee ?? 0)
+                                           + Number(b.entranceFee ?? 0);
                       const outstanding = Math.max(0, grand - Number(b.paidAmount ?? 0));
                       return (
                         <li key={b.bookingId}
