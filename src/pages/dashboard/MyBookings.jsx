@@ -1285,110 +1285,191 @@ export default function MyBookings() {
                 <i className="fas fa-times" />
               </button>
             </div>
-            <div className="p-6 space-y-3 text-sm text-slate-700">
-              {(() => {
-                const entrance      = effectiveEntrance(selected);
-                const entranceFinal = entranceIsFinal(selected);
-                const damages       = Number(selected.damagesTotal ?? 0);
-                const lateFee       = Number(selected.lateFee ?? 0);
-                const grandTotal    = Number(selected.total ?? 0) + entrance + damages + lateFee;
-                const paid          = Number(selected.paidAmount ?? 0);
-                const outstanding   = Math.max(0, grandTotal - paid);
-                const rows = [
-                  ["Booking ID",      selected.id],
-                  ["Room",            selected.unitLabel ? `${selected.roomType} · ${selected.unitLabel}` : selected.roomType],
-                  ["Check-in",        fmtDateTime(selected.checkIn)],
-                  ["Check-out",       fmtDateTime(selected.checkOut)],
-                  ["Guests",          selected.guests],
-                  ["Room Total",      `₱${Number(selected.total).toLocaleString()}`],
-                ];
-                // Entrance row always shown for online bookings. Pre-check-in
-                // it's an estimate ("est. · paid at gate"), post-check-in
-                // it's the actual collected amount. Dropping the fee
-                // entirely here is what caused the "surprise at gate"
-                // complaints — guests never saw it in the detail view.
-                if (entrance > 0) {
-                  rows.push([
-                    entranceFinal ? "Entrance Fee" : "Entrance Fee (est. · gate)",
-                    `₱${entrance.toLocaleString()}`,
-                  ]);
-                }
-                if (damages > 0) {
-                  rows.push(["Damage Charges", `₱${damages.toLocaleString()}`]);
-                }
-                if (lateFee > 0) {
-                  rows.push(["Late Checkout Fee", `₱${lateFee.toLocaleString()}`]);
-                }
-                rows.push(["Grand Total", `₱${grandTotal.toLocaleString()}`]);
-                // Only show "Reservation Fee Paid" when money actually cleared
-                // (paidAmount covers the reservation fee). Previously this
-                // rendered for any online booking — because reservation_fee
-                // is set at creation time as the quoted 20% — making
-                // unpaid bookings look like they'd already been paid.
-                if (Number(selected.reservationFee) > 0 && paid >= Number(selected.reservationFee)) {
-                  rows.push(["Reservation Fee Paid", `₱${Number(selected.reservationFee).toLocaleString()}`]);
-                }
-                if (paid > 0) rows.push(["Paid so far", `₱${paid.toLocaleString()}`]);
-                if (outstanding > 0 && selected.status !== 'Cancelled' && selected.status !== 'Pending') {
-                  rows.push([
-                    entranceFinal ? "Outstanding" : "Outstanding (incl. est. entrance)",
-                    `₱${outstanding.toLocaleString()}`,
-                  ]);
-                }
-                rows.push(
-                  ["Payment",         selected.paymentMethod],
-                  ["Status",          selected.status],
-                );
-                return rows.map(([label, val]) => (
-                  <div key={label} className="flex justify-between gap-4">
-                    <span className="text-slate-500">{label}</span>
-                    <span className={
-                      label.startsWith("Outstanding")
-                        ? "font-semibold text-right text-sky-700"
-                        : label === "Grand Total"
-                          ? "font-semibold text-right"
-                          : label.startsWith("Entrance Fee")
-                            ? "font-medium text-right text-amber-700"
-                            : "font-medium text-right"
-                    }>{val}</span>
+            {(() => {
+              const entrance      = effectiveEntrance(selected);
+              const entranceFinal = entranceIsFinal(selected);
+              const damages       = Number(selected.damagesTotal ?? 0);
+              const lateFee       = Number(selected.lateFee ?? 0);
+              const grandTotal    = Number(selected.total ?? 0) + entrance + damages + lateFee;
+              const paid          = Number(selected.paidAmount ?? 0);
+              const outstanding   = Math.max(0, grandTotal - paid);
+              const fmtPHP        = (n) => `₱${Number(n || 0).toLocaleString()}`;
+              const damageCount   = Array.isArray(selected.damages) ? selected.damages.length : 0;
+              // Status pill colors. Keeps the modal visually consistent
+              // with the status chips used across the rest of the app.
+              const statusChip = {
+                Confirmed:   { bg: 'bg-sky-100',     fg: 'text-sky-800',     icon: 'fa-circle-check' },
+                'Checked In':{ bg: 'bg-violet-100',  fg: 'text-violet-800',  icon: 'fa-door-open' },
+                Completed:   { bg: 'bg-emerald-100', fg: 'text-emerald-800', icon: 'fa-flag-checkered' },
+                Cancelled:   { bg: 'bg-rose-100',    fg: 'text-rose-800',    icon: 'fa-ban' },
+                Pending:     { bg: 'bg-amber-100',   fg: 'text-amber-800',   icon: 'fa-hourglass-half' },
+              }[selected.status] ?? { bg: 'bg-slate-100', fg: 'text-slate-800', icon: 'fa-circle' };
+              const paymentDone = outstanding <= 0 && selected.status !== 'Cancelled' && selected.status !== 'Pending';
+              return (
+                <div className="p-6 space-y-5 text-sm text-slate-700">
+                  {/* ── Status + reference banner ── */}
+                  <div className="flex items-center justify-between gap-3 rounded-xl bg-slate-50 border border-slate-200 px-4 py-3">
+                    <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${statusChip.bg} ${statusChip.fg}`}>
+                      <i className={`fas ${statusChip.icon} text-[11px]`} aria-hidden="true" />
+                      {selected.status}
+                    </span>
+                    <span className="font-mono text-xs text-slate-500 tracking-tight">{selected.id}</span>
                   </div>
-                ));
-              })()}
-              {selected.promoCode && Number(selected.discount) > 0 && (
-                <div className="flex justify-between gap-4">
-                  <span className="text-slate-500">Promo</span>
-                  <span className="font-medium text-emerald-600">{selected.promoCode} (-₱{Number(selected.discount).toLocaleString()})</span>
-                </div>
-              )}
-              {/* Damage lines — each row itemized so the guest sees what
-                  they're paying for, not just a total. Settled in cash
-                  at the counter (checkout can't complete until paid). */}
-              {Array.isArray(selected.damages) && selected.damages.length > 0 && (
-                <div className="mt-2 pt-3 border-t border-slate-200">
-                  <div className="flex items-center gap-1.5 mb-2">
-                    <i className="fas fa-exclamation-triangle text-rose-600" />
-                    <span className="text-sm font-semibold text-rose-700">Damage Charges</span>
+
+                  {/* ── Stay card ── */}
+                  <div className="rounded-xl border border-slate-200 overflow-hidden">
+                    <div className="px-4 py-3 bg-white">
+                      <p className="font-semibold text-slate-900 leading-tight">
+                        {selected.roomType}
+                        {selected.unitLabel && (
+                          <span className="ml-1.5 inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-indigo-100 text-indigo-700 uppercase tracking-wide align-middle">
+                            <i className="fas fa-key text-[9px]" aria-hidden="true" />{selected.unitLabel}
+                          </span>
+                        )}
+                      </p>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        <i className="fas fa-user text-[10px] mr-1" aria-hidden="true" />{selected.guests} pax
+                        <span className="mx-2 text-slate-300">·</span>
+                        <i className="fas fa-money-bill-wave text-[10px] mr-1 text-emerald-500" aria-hidden="true" />{selected.paymentMethod}
+                      </p>
+                    </div>
+                    <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 text-xs text-slate-600 flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-1.5">
+                        <i className="fas fa-arrow-right-to-bracket text-sky-500" aria-hidden="true" />
+                        <span>{fmtDateTime(selected.checkIn)}</span>
+                      </div>
+                      <i className="fas fa-arrow-right text-slate-300" aria-hidden="true" />
+                      <div className="flex items-center gap-1.5">
+                        <i className="fas fa-arrow-right-from-bracket text-rose-500" aria-hidden="true" />
+                        <span>{fmtDateTime(selected.checkOut)}</span>
+                      </div>
+                    </div>
                   </div>
-                  <ul className="space-y-1.5 text-sm">
-                    {selected.damages.map(d => (
-                      <li key={d.id} className="flex items-start justify-between gap-3 bg-rose-50 border border-rose-100 rounded px-2.5 py-1.5">
-                        <div className="flex-1 min-w-0">
-                          <p className="text-rose-900 truncate" title={d.description}>{d.description}</p>
-                          {d.photoUrl && (
-                            <a href={d.photoUrl} target="_blank" rel="noreferrer" className="inline-block mt-1">
-                              <img src={d.photoUrl} alt="Damage evidence" className="w-12 h-12 object-cover rounded border border-rose-200" />
-                            </a>
-                          )}
+
+                  {/* ── Pricing breakdown ── */}
+                  <div className="rounded-xl border border-slate-200 overflow-hidden">
+                    <div className="px-4 py-2 bg-slate-50 border-b border-slate-200">
+                      <p className="text-[10px] font-bold uppercase tracking-widest text-slate-500">Pricing</p>
+                    </div>
+                    <div className="divide-y divide-slate-100">
+                      <div className="px-4 py-2.5 flex justify-between items-center">
+                        <span className="text-slate-600">Room Total</span>
+                        <span className="font-medium tabular-nums">{fmtPHP(selected.total)}</span>
+                      </div>
+                      {entrance > 0 && (
+                        <div className="px-4 py-2.5 flex justify-between items-center">
+                          <span className="text-slate-600 flex items-center gap-1.5">
+                            <i className="fas fa-ticket-alt text-amber-500 text-[10px]" aria-hidden="true" />
+                            Entrance Fee
+                            {!entranceFinal && (
+                              <span className="text-[10px] text-amber-600 font-medium">(est. · at gate)</span>
+                            )}
+                          </span>
+                          <span className="font-medium tabular-nums text-amber-700">{fmtPHP(entrance)}</span>
                         </div>
-                        <span className="font-semibold text-rose-700 tabular-nums shrink-0">₱{Number(d.amount).toLocaleString()}</span>
-                      </li>
-                    ))}
-                  </ul>
-                  <p className="mt-2 text-[11px] text-slate-500">Settled in cash at the counter.</p>
+                      )}
+                      {damages > 0 && (
+                        <div className="px-4 py-2.5 flex justify-between items-center bg-rose-50/40">
+                          <span className="text-rose-700 flex items-center gap-1.5">
+                            <i className="fas fa-exclamation-triangle text-rose-500 text-[10px]" aria-hidden="true" />
+                            Damages {damageCount > 0 && <span className="text-[10px] text-rose-500 font-medium">({damageCount} {damageCount === 1 ? 'item' : 'items'})</span>}
+                          </span>
+                          <span className="font-medium tabular-nums text-rose-700">+{fmtPHP(damages)}</span>
+                        </div>
+                      )}
+                      {lateFee > 0 && (
+                        <div className="px-4 py-2.5 flex justify-between items-center bg-orange-50/40">
+                          <span className="text-orange-700 flex items-center gap-1.5">
+                            <i className="fas fa-clock text-orange-500 text-[10px]" aria-hidden="true" />
+                            Late Checkout Fee
+                          </span>
+                          <span className="font-medium tabular-nums text-orange-700">+{fmtPHP(lateFee)}</span>
+                        </div>
+                      )}
+                      {selected.promoCode && Number(selected.discount) > 0 && (
+                        <div className="px-4 py-2.5 flex justify-between items-center">
+                          <span className="text-emerald-700 flex items-center gap-1.5">
+                            <i className="fas fa-tag text-emerald-500 text-[10px]" aria-hidden="true" />
+                            Promo ({selected.promoCode})
+                          </span>
+                          <span className="font-medium tabular-nums text-emerald-700">−{fmtPHP(selected.discount)}</span>
+                        </div>
+                      )}
+                      <div className="px-4 py-3 flex justify-between items-baseline bg-slate-800 text-white">
+                        <span className="font-semibold">Grand Total</span>
+                        <span className="text-lg font-extrabold tabular-nums">{fmtPHP(grandTotal)}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* ── Payment state ── */}
+                  <div className="rounded-xl border border-slate-200 overflow-hidden">
+                    <div className="px-4 py-2 bg-slate-50 border-b border-slate-200">
+                      <p className="text-[10px] font-bold uppercase tracking-widest text-slate-500">Payment</p>
+                    </div>
+                    <div className="divide-y divide-slate-100">
+                      {paid > 0 && (
+                        <div className="px-4 py-2.5 flex justify-between items-center">
+                          <span className="text-slate-600">Paid so far</span>
+                          <span className="font-medium tabular-nums text-emerald-700">{fmtPHP(paid)}</span>
+                        </div>
+                      )}
+                      {selected.status === 'Cancelled' && paid > 0 ? (
+                        <div className="px-4 py-3 bg-rose-50 text-rose-800 font-semibold flex justify-between items-center">
+                          <span><i className="fas fa-ban mr-1.5 text-xs" aria-hidden="true" />Forfeited</span>
+                          <span className="tabular-nums">{fmtPHP(paid)}</span>
+                        </div>
+                      ) : outstanding > 0 && selected.status !== 'Pending' ? (
+                        <div className="px-4 py-3 bg-sky-50 text-sky-800 font-semibold flex justify-between items-center">
+                          <span>
+                            Outstanding
+                            {!entranceFinal && entrance > 0 && (
+                              <span className="ml-1.5 text-[11px] font-normal text-sky-600">(incl. est. entrance)</span>
+                            )}
+                          </span>
+                          <span className="tabular-nums">{fmtPHP(outstanding)}</span>
+                        </div>
+                      ) : paymentDone ? (
+                        <div className="px-4 py-3 bg-emerald-50 text-emerald-800 font-semibold flex items-center gap-2">
+                          <i className="fas fa-circle-check" aria-hidden="true" />
+                          <span>Fully Paid</span>
+                        </div>
+                      ) : null}
+                    </div>
+                  </div>
+
+                  {/* ── Damages detail (if any) ── */}
+                  {damageCount > 0 && (
+                    <div className="rounded-xl border border-rose-200 overflow-hidden">
+                      <div className="px-4 py-2 bg-rose-50 border-b border-rose-200 flex items-center gap-1.5">
+                        <i className="fas fa-exclamation-triangle text-rose-600" aria-hidden="true" />
+                        <p className="text-[10px] font-bold uppercase tracking-widest text-rose-700">Damage Items</p>
+                      </div>
+                      <ul className="divide-y divide-rose-100">
+                        {selected.damages.map(d => (
+                          <li key={d.id} className="px-4 py-2.5 flex items-start justify-between gap-3">
+                            <div className="flex-1 min-w-0">
+                              <p className="text-rose-900 break-words" title={d.description}>{d.description}</p>
+                              {d.photoUrl && (
+                                <a href={d.photoUrl} target="_blank" rel="noreferrer" className="inline-block mt-1.5">
+                                  <img src={d.photoUrl} alt="Damage evidence" className="w-14 h-14 object-cover rounded border border-rose-200" />
+                                </a>
+                              )}
+                            </div>
+                            <span className="font-semibold text-rose-700 tabular-nums shrink-0">{fmtPHP(d.amount)}</span>
+                          </li>
+                        ))}
+                      </ul>
+                      <p className="px-4 py-2 text-[11px] text-slate-500 bg-slate-50 border-t border-rose-100">
+                        Settled in cash at the counter.
+                      </p>
+                    </div>
+                  )}
+
+                  {renderSpecialRequests(selected.specialRequests)}
                 </div>
-              )}
-              {renderSpecialRequests(selected.specialRequests)}
-            </div>
+              );
+            })()}
             <div className="px-6 pb-6 flex flex-wrap gap-2 justify-end">
               {selected.status === 'Confirmed' && selected.fullyPaid && canCheckInToday(selected.checkIn) && (
                 <button onClick={() => handleCheckIn(selected)} disabled={checkingIn}
