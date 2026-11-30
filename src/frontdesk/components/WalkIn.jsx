@@ -700,9 +700,43 @@ export default function WalkIn({ embedded = false }) {
     if (qty <= 0) return sum;
     return sum + (a.per_booking ? a.price : a.price * qty);
   }, 0);
+
+  // Package addons attached to the selected rooms. visibleAddons
+  // filters them out (packages auto-attach server-side, no "pick"
+  // row in the picker), so amenityTotal doesn't see them. BUT the
+  // backend walk-in path (Admin\WalkInController::store ~ line 537)
+  // iterates $room->packageAddons per sibling and bumps
+  // booking.total by the package sum — so if the preview doesn't
+  // count them, staff collects cash for less than the backend's
+  // final booking.total and the guest ends up with a phantom
+  // "unpaid balance" right after check-in. Price × pivot qty, flat
+  // per booking (matches attachPackageAddons rules). Primary room's
+  // qty is multiplied by effectivePrimaryQty (multi-unit same room);
+  // each additional-room row carries its own qty.
+  const packagesForRoom = (r) =>
+    (r?.attached_addons ?? []).filter(a => a.relation === 'package');
+  const primaryPackageTotal = packagesForRoom(selectedRoom).reduce(
+    (sum, a) => sum + (Number(a.price) || 0) * (Number(a.qty) || 1), 0
+  ) * effectivePrimaryQty;
+  const additionalPackageTotal = additionalRoomRows.reduce((sum, row) => {
+    const pkg = packagesForRoom(row.room).reduce(
+      (s, a) => s + (Number(a.price) || 0) * (Number(a.qty) || 1), 0
+    );
+    return sum + pkg * row.qty;
+  }, 0);
+  const packageTotal = primaryPackageTotal + additionalPackageTotal;
+  // Collected package names for the summary row, so staff knows
+  // which fixtures contributed to the extra charge.
+  const packageSummaryNames = [
+    ...packagesForRoom(selectedRoom).map(a => a.name),
+    ...additionalRoomRows.flatMap(row =>
+      packagesForRoom(row.room).map(a => a.name)
+    ),
+  ];
+
   // Multi-night 24hr: subtotal rolls the per-night rate up before
   // amenities fold in. Day/Night still use baseRate × 1 effectively.
-  const previewSubtotal = roomSubtotal + amenityTotal;
+  const previewSubtotal = roomSubtotal + amenityTotal + packageTotal;
   const promoDiscount   = promoResult?.discount_amount ?? 0;
   const previewTotal    = Math.max(previewSubtotal - promoDiscount, 0);
   const entranceFeeRate = entranceRates[form.bookingType] ?? 50;
@@ -1169,6 +1203,15 @@ export default function WalkIn({ embedded = false }) {
                     <div className="flex justify-between text-slate-700">
                       <span>Add-ons</span>
                       <span>{fmtMoney(amenityTotal)}</span>
+                    </div>
+                  )}
+                  {packageTotal > 0 && (
+                    <div className="flex justify-between text-emerald-700">
+                      <span className="flex items-center gap-1.5">
+                        <i className="fas fa-box text-[11px]" />
+                        Included: {packageSummaryNames.join(', ')}
+                      </span>
+                      <span>+{fmtMoney(packageTotal)}</span>
                     </div>
                   )}
                   {promoDiscount > 0 ? (
@@ -2233,6 +2276,15 @@ export default function WalkIn({ embedded = false }) {
                             </div>
                           );
                         })}
+                        {packageTotal > 0 && (
+                          <div className="flex justify-between text-emerald-700">
+                            <span className="flex items-center gap-1.5">
+                              <i className="fas fa-box text-[11px]" />
+                              Included: {packageSummaryNames.join(', ')}
+                            </span>
+                            <span>+{fmtMoney(packageTotal)}</span>
+                          </div>
+                        )}
                         {promoDiscount > 0 && (
                           <div className="flex justify-between text-emerald-700 font-medium">
                             <span><i className="fas fa-tag mr-1 text-xs"></i>Promo ({promoInput})</span>
