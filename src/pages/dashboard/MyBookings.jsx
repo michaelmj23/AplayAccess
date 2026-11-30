@@ -21,6 +21,15 @@ function canReschedule(b) {
   if (!b || b.status !== "Confirmed") return false;
   if (Number(b.paidAmount ?? 0) <= 0) return false;
   if (Number(b.rescheduleCount ?? 0) >= 1) return false;
+  // Walk-in counter bookings paid in cash / GCash aren't eligible for
+  // self-serve reschedule from the website — staff handles those at the
+  // counter per policy (CLAUDE.md). These bookings can appear in a
+  // guest's MyBookings when the walk-in was account-linked by
+  // email/phone at creation; without this gate the "Change Booking"
+  // button showed on their rows and the backend let them through.
+  // Only 'Online' (or a null legacy value) qualifies.
+  const method = (b.paymentMethod || '').toLowerCase();
+  if (method === 'cash' || method === 'gcash') return false;
   if (!b.checkIn) return false;
   const ci = new Date(String(b.checkIn).replace(" ", "T"));
   if (Number.isNaN(ci.getTime())) return false;
