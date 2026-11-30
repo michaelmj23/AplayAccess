@@ -870,14 +870,23 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
       setBooking(updated);
       onUpdated?.(updated);
       setEditingDamage(null);
-      showToast?.('Damage updated.', 'success');
+      // Backend records a refund when the guest already paid for the
+      // bigger damage amount and staff edited it down — surface the
+      // refund so cash can be handed back right then.
+      const refund = Number(res.refundRecorded ?? 0);
+      showToast?.(
+        refund > 0.01
+          ? `Damage updated. ₱${refund.toLocaleString('en-PH', { minimumFractionDigits: 2 })} refund due — please hand back cash to guest.`
+          : 'Damage updated.',
+        'success'
+      );
     } catch (err) {
       showToast?.(err?.response?.data?.message || 'Failed to update damage.', 'error');
     } finally { setDamageLoading(false); }
   }
 
   async function handleRemoveDamage(damageId) {
-    if (!window.confirm('Remove this damage line? The amount will be deducted from the outstanding balance.')) return;
+    if (!window.confirm('Remove this damage line? If the guest already paid for it, a cash refund will be recorded for you to hand back.')) return;
     setDamageLoading(true);
     try {
       const res = await removeDamage(booking.bookingId, damageId);
@@ -890,7 +899,15 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
       };
       setBooking(updated);
       onUpdated?.(updated);
-      showToast?.('Damage removed.', 'success');
+      // Show the refund amount prominently if one was recorded; staff
+      // has to physically count out and hand back cash to match it.
+      const refund = Number(res.refundRecorded ?? 0);
+      showToast?.(
+        refund > 0.01
+          ? `Damage removed. ₱${refund.toLocaleString('en-PH', { minimumFractionDigits: 2 })} refund due — please hand back cash to guest.`
+          : 'Damage removed.',
+        'success'
+      );
     } catch (err) {
       showToast?.(err?.response?.data?.message || 'Failed to remove damage.', 'error');
     } finally { setDamageLoading(false); }
