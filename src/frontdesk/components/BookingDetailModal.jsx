@@ -1235,23 +1235,43 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
                       <span className="text-slate-500">Paid</span>
                       <span className="tabular-nums text-emerald-700 font-medium">{fmtMoney(paid)}</span>
                     </div>
-                    {/* Cash exchange record — last cash collection's
-                        tendered + change. Hidden on online-only
-                        bookings (both fields null). */}
-                    {booking.cashTendered != null && (
-                      <>
-                        <div className="flex justify-between text-xs">
-                          <span className="text-slate-500">Cash tendered</span>
-                          <span className="tabular-nums text-slate-700">{fmtMoney(booking.cashTendered)}</span>
-                        </div>
-                        {Number(booking.changeGiven ?? 0) > 0 && (
+                    {/* Cash exchange record — snapshot of the LAST cash
+                        transaction (walk-in creation or counter collect),
+                        not a running total. Backend: WalkInController sets
+                        these at creation; Admin\BookingController::collectPayment
+                        rewrites them each time staff collects cash with a
+                        tender. We hide them when paid > (tendered - change),
+                        i.e. when an additional payment has landed after the
+                        snapshot and the numbers no longer line up with the
+                        current paid total. Keeping them visible in that
+                        case is what made the display read as "Paid ₱906,
+                        Cash tendered ₱444" — nonsensical arithmetic for
+                        anyone reading the row left-to-right.  */}
+                    {booking.cashTendered != null && (() => {
+                      const tendered = Number(booking.cashTendered ?? 0);
+                      const change   = Number(booking.changeGiven ?? 0);
+                      const lastTx   = Math.max(0, tendered - change);
+                      // Tolerance of 0.5 for float noise.
+                      const isStale  = paid > lastTx + 0.5;
+                      if (isStale) return null;
+                      return (
+                        <div className="mt-1.5 pt-1.5 border-t border-dashed border-slate-200">
+                          <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 mb-0.5">
+                            Last cash transaction
+                          </p>
                           <div className="flex justify-between text-xs">
-                            <span className="text-slate-500">Change given</span>
-                            <span className="tabular-nums text-slate-700">{fmtMoney(booking.changeGiven)}</span>
+                            <span className="text-slate-500">Tendered</span>
+                            <span className="tabular-nums text-slate-700">{fmtMoney(tendered)}</span>
                           </div>
-                        )}
-                      </>
-                    )}
+                          {change > 0 && (
+                            <div className="flex justify-between text-xs">
+                              <span className="text-slate-500">Change given</span>
+                              <span className="tabular-nums text-slate-700">{fmtMoney(change)}</span>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
                     {balance > 0 ? (
                       <div className="flex justify-between text-xs">
                         <span className="text-rose-700 font-semibold">Balance due</span>
