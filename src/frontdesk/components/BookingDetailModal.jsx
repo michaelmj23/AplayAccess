@@ -27,6 +27,8 @@ import { applyPromoToBooking } from '../../lib/adminApi';
 import { fmtDateTime, fmtMoney, fmtGuestEmail } from '../../lib/format';
 import useFocusTrap from '../../hooks/useFocusTrap.js';
 import { useNotifications } from '../../context/NotificationContext.jsx';
+import { useAuth } from '../../context/AuthContext';
+import ConfirmDialog from '../../components/ui/ConfirmDialog.jsx';
 
 // Entrance fee rates per adult — matches Setting::pricing() defaults.
 // Fallback rates for pre-mount / offline render. Live rates come from
@@ -267,6 +269,20 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
   const [addingDamage,     setAddingDamage]     = useState(null);
   const [editingDamage,    setEditingDamage]    = useState(null);
   const [damageLoading,    setDamageLoading]    = useState(false);
+  // Confirmation dialogs. `confirmAddDamage` is a snapshot of the add
+  // form shown before we POST (summary: description + amount + photo
+  // note). `confirmRemoveDamageId` is the id of the damage line the
+  // admin/owner is about to delete — gates the real DELETE behind an
+  // explicit yes. Both replace blocking window.confirm() so the
+  // interaction matches the rest of the modal's confirm patterns.
+  const [confirmAddDamage,      setConfirmAddDamage]      = useState(null);
+  const [confirmRemoveDamageId, setConfirmRemoveDamageId] = useState(null);
+  // Role gate: DELETE /bookings/:id/damages/:did is admin_or_owner on
+  // the backend. Hide the × button for front_desk so the UI matches
+  // the policy (a front_desk click would 403 anyway — this is the
+  // cosmetic half).
+  const { user: authUser } = useAuth();
+  const canDeleteDamage = ['admin', 'owner'].includes(authUser?.role);
   const [receiptLoading,   setReceiptLoading]   = useState(false);
   const [guestEdit,        setGuestEdit]        = useState(false);
   // Member list in the group panel is capped at 3 by default so a 6-room
@@ -890,7 +906,6 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
   }
 
   async function handleRemoveDamage(damageId) {
-    if (!window.confirm('Remove this damage line? If the guest already paid for it, a cash refund will be recorded for you to hand back.')) return;
     setDamageLoading(true);
     try {
       const res = await removeDamage(booking.bookingId, damageId);
@@ -2549,14 +2564,16 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
                               aria-label="Edit damage"
                               title="Edit"
                             ><i className="fas fa-pen text-xs" aria-hidden="true" /></button>
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveDamage(d.id)}
-                              disabled={damageLoading}
-                              className="w-7 h-7 inline-flex items-center justify-center rounded text-rose-600 hover:bg-white disabled:opacity-40"
-                              aria-label="Remove damage"
-                              title="Remove"
-                            ><i className="fas fa-times text-xs" aria-hidden="true" /></button>
+                            {canDeleteDamage && (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmRemoveDamageId(d.id)}
+                                disabled={damageLoading}
+                                className="w-7 h-7 inline-flex items-center justify-center rounded text-rose-600 hover:bg-white disabled:opacity-40"
+                                aria-label="Remove damage"
+                                title="Remove"
+                              ><i className="fas fa-times text-xs" aria-hidden="true" /></button>
+                            )}
                           </div>
                         )}
                       </div>
@@ -2636,7 +2653,20 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
                       >Cancel</button>
                       <button
                         type="button"
-                        onClick={handleAddDamage}
+                        onClick={() => {
+                          // Validate first so the confirm never opens
+                          // on an incomplete row. Same guard the POST
+                          // handler also enforces as a backstop.
+                          if (!addingDamage?.description?.trim() || !(Number(addingDamage.amount) > 0)) {
+                            showToast?.('Description and amount are required.', 'error');
+                            return;
+                          }
+                          setConfirmAddDamage({
+                            description: addingDamage.description.trim(),
+                            amount: Number(addingDamage.amount),
+                            photoUrl: addingDamage.photoUrl || null,
+                          });
+                        }}
                         disabled={damageLoading || addingDamage.photoUploading}
                         className="px-3 py-1.5 text-xs font-semibold text-white bg-rose-600 rounded hover:bg-rose-700 disabled:opacity-40"
                       >{damageLoading ? 'Recording…' : 'Record damage'}</button>
@@ -3282,6 +3312,65 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
           showToast?.(`${headline}${extra}${dropped}`, 'success');
           onReload?.();
           onUpdated?.(res?.data);
+        }}
+      />
+
+      {/* Confirm BEFORE recording a damage — the POST writes a line
+          that drives grandTotal() up and blocks checkout until paid,
+          so a staff member mis-tapping "Record" is a user-support
+          incident. Summary mirrors what the guest will see on the
+          bill: description, amount in PHP, and whether a photo is
+          attached. */}
+      <ConfirmDialog
+        open={!!confirmAddDamage}
+        variant="warning"
+        title="Record this damage?"
+        message={confirmAddDamage ? (
+          <div className="space-y-2">
+            <div className="rounded border border-rose-100 bg-rose-50 p-3 text-sm">
+              <div className="flex items-start justify-between gap-3">
+                <span className="text-rose-800 font-medium break-words">{confirmAddDamage.description}</span>
+                <span className="text-rose-700 font-bold tabular-nums shrink-0">+{fmtMoney(confirmAddDamage.amount)}</span>
+              </div>
+              <p className="mt-1 text-[11px] text-slate-600">
+                {confirmAddDamage.photoUrl ? 'Photo evidence attached.' : 'No photo attached.'}
+              </p>
+            </div>
+            <p className="text-xs text-slate-600">
+              The guest must settle this amount in cash before checkout can complete.
+            </p>
+          </div>
+        ) : null}
+        confirmLabel="Record damage"
+        cancelLabel="Review"
+        onCancel={() => setConfirmAddDamage(null)}
+        onConfirm={() => {
+          setConfirmAddDamage(null);
+          handleAddDamage();
+        }}
+      />
+
+      {/* Confirm BEFORE deleting a damage (admin/owner only — the
+          button that opens this is hidden for front_desk). Deletion
+          may record a cash refund if the guest already paid, which
+          is the clerk-visible consequence we need to surface. */}
+      <ConfirmDialog
+        open={!!confirmRemoveDamageId}
+        variant="danger"
+        title="Remove this damage?"
+        message={
+          <p>
+            If the guest already paid for this damage, a cash refund will be
+            recorded for you to hand back. This cannot be undone.
+          </p>
+        }
+        confirmLabel="Remove"
+        cancelLabel="Keep"
+        onCancel={() => setConfirmRemoveDamageId(null)}
+        onConfirm={() => {
+          const id = confirmRemoveDamageId;
+          setConfirmRemoveDamageId(null);
+          if (id != null) handleRemoveDamage(id);
         }}
       />
     </Modal>
