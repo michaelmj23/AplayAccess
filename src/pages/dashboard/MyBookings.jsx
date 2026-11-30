@@ -447,7 +447,21 @@ export default function MyBookings() {
     let active = true;
     const id = setInterval(() => {
       if (!itemsRef.current.some(b => ACTIVE.includes(b.status))) return;
-      getBookings().then(fresh => { if (active) setItems(fresh); }).catch(() => {});
+      getBookings().then(fresh => {
+        if (!active) return;
+        // Preserve optimistic cancels that haven't hit the server
+        // yet. Without this merge, the poll overwrites the locally-
+        // set Cancelled status back to the backend's still-Pending
+        // state, the Undo toast becomes orphaned, and the user may
+        // click Cancel again on the re-appearing Pending row —
+        // creating a loop of 15s cancel-with-undo timers racing to
+        // fire against the backend.
+        const pending = pendingCancelsRef.current;
+        if (pending && pending.size > 0) {
+          fresh = fresh.map(b => pending.has(b.bookingId) ? { ...b, status: "Cancelled" } : b);
+        }
+        setItems(fresh);
+      }).catch(() => {});
     }, 5000);
     return () => { active = false; clearInterval(id); };
   }, []);
@@ -796,21 +810,22 @@ export default function MyBookings() {
       </div>
 
       {/* ── Table (desktop) ── */}
-      {/* Dashboard shell constrains this column to ~980 px on a 1280 px
-          viewport (max-w-7xl minus the 250 px sidebar). Keeping the table
-          on md:table at px-6 pushed Status + Actions off the right edge
-          with no obvious scroll affordance — raising the breakpoint to
-          `lg:` and trimming cell padding so every column fits inside the
-          content column without horizontal scroll. Guests below `lg` get
-          the mobile card stack below (which was already there and fits
-          narrower widths cleanly). */}
+      {/* Dashboard shell constrains the content column to ~940 px on a
+          1280 px viewport (max-w-7xl minus 250 px sidebar, 24 px gap,
+          and 64 px side padding). Even at that width 7 tightly-padded
+          columns ran out of room and clipped Status/Actions. Moved
+          the breakpoint to `xl:` (≥1280 px viewport) and dropped cell
+          padding to `px-3` so the columns that remain actually fit
+          inside the content column. Below xl, the mobile card stack
+          below renders — which reads cleaner on narrow desktops than
+          a horizontally-scrolling table anyway. */}
       <div className="rounded-xl border border-slate-200 bg-slate-50/50 overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-slate-200 hidden lg:table">
+          <table className="min-w-full divide-y divide-slate-200 hidden xl:table">
             <thead className="bg-white">
               <tr>
                 {["Booking ID", "Room Type", "Visit Slot", "Guests", "Total", "Status", "Actions"].map(h => (
-                  <th key={h} className="px-4 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">{h}</th>
+                  <th key={h} className="px-3 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">{h}</th>
                 ))}
               </tr>
             </thead>
@@ -828,7 +843,7 @@ export default function MyBookings() {
                     onClick={onRowActivate}
                     onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onRowActivate(); }}}
                     className={`cursor-pointer hover:bg-slate-50 transition-colors ${b.status === 'Pending' ? 'bg-amber-50/30' : ''}`}>
-                  <td className="px-4 py-4 whitespace-nowrap text-sm text-slate-900 font-medium">
+                  <td className="px-3 py-4 whitespace-nowrap text-sm text-slate-900 font-medium">
                     <div className="flex flex-col gap-1">
                       <span>{b.id}</span>
                       {Number(b.groupSize ?? 1) > 1 && (
@@ -842,7 +857,7 @@ export default function MyBookings() {
                       )}
                     </div>
                   </td>
-                  <td className="px-4 py-4 whitespace-nowrap text-sm text-slate-700">
+                  <td className="px-3 py-4 whitespace-nowrap text-sm text-slate-700">
                     {b.roomType}
                     {b.unitLabel && (
                       <span className="ml-1.5 inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-indigo-100 text-indigo-700 uppercase tracking-wide align-middle">
@@ -850,12 +865,12 @@ export default function MyBookings() {
                       </span>
                     )}
                   </td>
-                  <td className="px-4 py-4 text-sm text-slate-700 whitespace-nowrap">
+                  <td className="px-3 py-4 text-sm text-slate-700 whitespace-nowrap">
                     <div>{fmtDateTime(b.checkIn)}</div>
                     <div className="text-slate-400 text-xs">→ {fmtDateTime(b.checkOut)}</div>
                   </td>
-                  <td className="px-4 py-4 whitespace-nowrap text-sm text-slate-700">{b.guests}</td>
-                  <td className="px-4 py-4 whitespace-nowrap text-sm text-slate-700">
+                  <td className="px-3 py-4 whitespace-nowrap text-sm text-slate-700">{b.guests}</td>
+                  <td className="px-3 py-4 whitespace-nowrap text-sm text-slate-700">
                     {(() => {
                       // Pre-check-in, b.entranceFee = 0. Use effectiveEntrance
                       // so the grand total reflects the REAL all-in cost,
@@ -899,8 +914,8 @@ export default function MyBookings() {
                       );
                     })()}
                   </td>
-                  <td className="px-4 py-4 whitespace-nowrap"><StatusLabel booking={b} /></td>
-                  <td className="px-4 py-4 whitespace-nowrap text-sm" onClick={e => e.stopPropagation()}>
+                  <td className="px-3 py-4 whitespace-nowrap"><StatusLabel booking={b} /></td>
+                  <td className="px-3 py-4 whitespace-nowrap text-sm" onClick={e => e.stopPropagation()}>
                     <div className="flex flex-wrap gap-2">
                       {/* Pending bookings: primary action is Continue Payment
                           (same as clicking the row). Shown first so the CTA
@@ -976,7 +991,7 @@ export default function MyBookings() {
               })}
               {filtered.length === 0 && !loadError && (
                 <tr>
-                  <td colSpan={7} className="px-4 py-12 text-center">
+                  <td colSpan={7} className="px-3 py-12 text-center">
                     <i className="fas fa-calendar-times text-slate-200 text-4xl mb-3 block" />
                     <p className="text-slate-600 text-sm">
                       {filter !== "all" ? `No ${filter.toLowerCase()} bookings.` : "No bookings found."}
@@ -1000,7 +1015,7 @@ export default function MyBookings() {
             border, soft shadow, breathing room between cards).
             Pending rows get an amber accent border so guests can
             scan their action queue at a glance. */}
-        <ul className="lg:hidden space-y-3 px-2 py-3">
+        <ul className="xl:hidden space-y-3 px-2 py-3">
           {filtered.length === 0 && !loadError && (
             <li className="px-5 py-12 text-center bg-white rounded-xl border border-slate-200">
               <i className="fas fa-calendar-times text-slate-200 text-4xl mb-3 block" />
