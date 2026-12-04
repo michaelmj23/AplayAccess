@@ -102,8 +102,12 @@ const STAFF_SLOT_OPTIONS = [
 // cutoff hour has passed, the option is disabled and the modal auto-
 // switches to the next open slot. Staff mode skips these cutoffs: the
 // counter can reschedule a guest into today's Day after 2 PM when
-// warranted.
-const SLOT_CUTOFF_HOUR = { day: 14, night: 16, "24hr": 16, "24hr-pm": 16 };
+// warranted. Cutoff rationale per slot:
+//   Day (14):     guest still gets 3+ hours of use
+//   Night (18):   closes at slot start (6 PM)
+//   24hr (16):    booking after 4 PM leaves ~13h of a "24-hour" product
+//   24hr-pm (18): same slot-start rule as Night
+const SLOT_CUTOFF_HOUR = { day: 14, night: 18, "24hr": 16, "24hr-pm": 18 };
 function slotCutoffPassed(slotValue, dateIso, staffMode) {
   if (staffMode) return false;
   const today = (() => {
@@ -649,7 +653,7 @@ export default function RescheduleModal({
             {slotCutoffPassed(slot, date, staffMode) && (
               <p className="mt-1 text-[11px] text-rose-700">
                 <i className="fas fa-triangle-exclamation mr-1" aria-hidden="true"></i>
-                This slot is closed for today — Day visits close at 2 PM, Night / 24-hour stays at 4 PM. Pick a later date.
+                This slot is closed for today — Day visits close at 2 PM, 24-hour stays at 4 PM, Night / 24-hour (PM) at 6 PM. Pick a later date.
               </p>
             )}
           </label>

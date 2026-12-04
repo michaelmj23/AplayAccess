@@ -746,19 +746,19 @@ export default function BookingModal({ open, onClose, selectedRoom, rooms, onBoo
   const allowedTypes = selectedRoomObj?.allowed_booking_types ?? null;
   const typeAllowed  = (type) => !allowedTypes || allowedTypes.includes(type);
 
-  // Same-day booking cutoffs. Each slot closes earlier than its actual
-  // start/end time so the guest gets a meaningful stay (Day) or the
-  // front desk gets prep time (Night). Backend mirrors these exact
-  // cutoffs in Api\BookingController::store so a hand-crafted POST
-  // can't bypass them.
-  //   Day (7 AM – 5 PM):   cutoff 2 PM — guest still gets 3+ hours of use
-  //   Night (6 PM – 6 AM): cutoff 4 PM — 2-hour prep buffer before start
-  //   24hr (7 AM → 6 AM):  cutoff 4 PM — booking a "24-hour" product at
-  //                        5 PM leaves ~13 hours, defeats the slot's purpose
+  // Same-day booking cutoffs. Each slot closes based on either a
+  // guest-value or product-value rule — Day on when meaningful stay
+  // remains, 24hr on when the product still runs ~24 hours, Night and
+  // 24hr-PM on when the slot actually starts. Backend mirrors these in
+  // Api\BookingController::sameDayCutoffMessage.
+  //   Day (7 AM – 5 PM):     cutoff 2 PM — guest still gets 3+ hours of use
+  //   Night (6 PM – 6 AM):   cutoff 6 PM — closes at slot start
+  //   24hr (7 AM → 6 AM):    cutoff 4 PM — booking at 5 PM only runs ~13 hours
+  //   24hr-pm (6 PM → 6 PM): cutoff 6 PM — same slot-start rule as Night
   const isToday     = visitDate === todayStr();
   const currentHour = new Date().getHours();
   const dayPassed    = isToday && currentHour >= 14;
-  const nightPassed  = isToday && currentHour >= 16;
+  const nightPassed  = isToday && currentHour >= 18;
   const twentyFourPassed = isToday && currentHour >= 16;
 
   // Auto-switch away from a slot whose cutoff has passed. Night → 24hr
