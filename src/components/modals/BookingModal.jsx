@@ -746,21 +746,31 @@ export default function BookingModal({ open, onClose, selectedRoom, rooms, onBoo
   const allowedTypes = selectedRoomObj?.allowed_booking_types ?? null;
   const typeAllowed  = (type) => !allowedTypes || allowedTypes.includes(type);
 
-  // Time-slot guard: disable booking types whose window already passed today
+  // Same-day booking cutoffs. Each slot closes earlier than its actual
+  // start/end time so the guest gets a meaningful stay (Day) or the
+  // front desk gets prep time (Night). Backend mirrors these exact
+  // cutoffs in Api\BookingController::store so a hand-crafted POST
+  // can't bypass them.
+  //   Day (7 AM – 5 PM):   cutoff 2 PM — guest still gets 3+ hours of use
+  //   Night (6 PM – 6 AM): cutoff 4 PM — 2-hour prep buffer before start
+  //   24hr (7 AM → 6 AM):  cutoff 4 PM — booking a "24-hour" product at
+  //                        5 PM leaves ~13 hours, defeats the slot's purpose
   const isToday     = visitDate === todayStr();
   const currentHour = new Date().getHours();
-  const dayPassed    = isToday && currentHour >= 17;   // Day (7AM–5PM) window closed
-  // 24hr covers 7 AM today → 6 AM tomorrow. Booking it at 4 PM or later
-  // gives the guest only ~14 hours for a "24-hour" product, so we lock
-  // it out from 4 PM onward and nudge them to a future date (or Night).
+  const dayPassed    = isToday && currentHour >= 14;
+  const nightPassed  = isToday && currentHour >= 16;
   const twentyFourPassed = isToday && currentHour >= 16;
 
-  // Auto-switch away from Day or 24hr if its window passed
+  // Auto-switch away from a slot whose cutoff has passed. Night → 24hr
+  // fallback if night also passed; tomorrow if everything's closed.
   useEffect(() => {
-    if (dayPassed && bookingType === "day") setBookingType("night");
+    if (dayPassed && bookingType === "day") setBookingType(nightPassed ? "24hr" : "night");
   }, [dayPassed]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (twentyFourPassed && bookingType === "24hr") setBookingType("night");
+    if (nightPassed && bookingType === "night") setBookingType(twentyFourPassed ? "day" : "24hr");
+  }, [nightPassed]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (twentyFourPassed && bookingType === "24hr") setBookingType(nightPassed ? "day" : "night");
   }, [twentyFourPassed]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Auto-switch to first allowed type when room with restrictions is selected
@@ -1816,9 +1826,9 @@ export default function BookingModal({ open, onClose, selectedRoom, rooms, onBoo
                 <div className="flex gap-2" role="group" aria-labelledby="booking-type-label">
                   {[
                     { key: "day",   icon: "fa-sun",   label: "Day",    time: "7AM\u20135PM",  disabled: !visitDate || dayPassed || !typeAllowed("day") },
-                    { key: "night", icon: "fa-moon",  label: "Night",   time: "6PM\u20136AM",  disabled: !visitDate || !typeAllowed("night") },
+                    { key: "night", icon: "fa-moon",  label: "Night",   time: "6PM\u20136AM",  disabled: !visitDate || nightPassed || !typeAllowed("night") },
                     { key: "24hr",    icon: "fa-clock", label: "24 Hrs AM", time: "7AM–next 6AM", disabled: !visitDate || twentyFourPassed || !typeAllowed("24hr") },
-                    { key: "24hr-pm", icon: "fa-clock", label: "24 Hrs PM", time: "6PM–next 6PM", disabled: !visitDate || !typeAllowed("24hr-pm") },
+                    { key: "24hr-pm", icon: "fa-clock", label: "24 Hrs PM", time: "6PM–next 6PM", disabled: !visitDate || nightPassed || !typeAllowed("24hr-pm") },
                   ].map(opt => {
                     const active = bookingType === opt.key;
                     return (

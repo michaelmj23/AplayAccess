@@ -95,6 +95,24 @@ const STAFF_SLOT_OPTIONS = [
   { value: "24hr-pm", label: "24 Hours (PM)", hours: "6 PM – 6 PM next day" },
 ];
 
+// Same-day slot cutoffs — mirror of sameDayCutoffMessage() in
+// Api\BookingController. When the chosen date is today and the slot's
+// cutoff hour has passed, the option is disabled and the modal auto-
+// switches to the next open slot. Staff mode skips these cutoffs: the
+// counter can reschedule a guest into today's Day after 2 PM when
+// warranted.
+const SLOT_CUTOFF_HOUR = { day: 14, night: 16, "24hr": 16, "24hr-pm": 16 };
+function slotCutoffPassed(slotValue, dateIso, staffMode) {
+  if (staffMode) return false;
+  const today = (() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  })();
+  if (dateIso !== today) return false;
+  const cutoff = SLOT_CUTOFF_HOUR[slotValue];
+  return cutoff != null && new Date().getHours() >= cutoff;
+}
+
 // mode: 'both' (default) exposes everything — guest Change flow and
 // staffMode can both use this; 'schedule' hides the room list and
 // locks target to the booking's current room (change date/slot/nights);
@@ -212,6 +230,18 @@ export default function RescheduleModal({
     const is24 = slot === "24hr" || slot === "24hr-pm";
     if (!is24 && nights !== 1) setNights(1);
   }, [slot, nights]);
+
+  // If the chosen slot is closed for the picked date (same-day cutoff
+  // passed), auto-switch to the first open option in the guest list.
+  // Staff mode skips this — staffMode is exempt from the cutoffs.
+  useEffect(() => {
+    if (!open || staffMode) return;
+    if (!date || !slot) return;
+    if (!slotCutoffPassed(slot, date, staffMode)) return;
+    const options = staffMode ? STAFF_SLOT_OPTIONS : GUEST_SLOT_OPTIONS;
+    const nextOpen = options.find(o => !slotCutoffPassed(o.value, date, staffMode));
+    if (nextOpen) setSlot(nextOpen.value);
+  }, [open, date, slot, staffMode]);
 
   // Fetch rooms catalog once per open — rate / fixture data not in availability response.
   useEffect(() => {
@@ -456,6 +486,7 @@ export default function RescheduleModal({
     if (!targetRoom.slotAllowed) return false;
     if (!targetRoom.available)   return false;
     if (!targetRoom.affordable)  return false;
+    if (slotCutoffPassed(slot, date, staffMode)) return false;
     if (!staffMode && delta > 0.01) return false; // guests: no upgrade; staff: allowed
     // In staff mode, slot matches must honour 24hr-pm as its own
     // value; guest mode coalesces it to 24hr because the guest UI
@@ -593,10 +624,21 @@ export default function RescheduleModal({
             <span className="text-xs font-semibold text-slate-700">Slot</span>
             <select value={slot} onChange={e => setSlot(e.target.value)}
               className="mt-1 w-full border border-slate-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500">
-              {(staffMode ? STAFF_SLOT_OPTIONS : GUEST_SLOT_OPTIONS).map(o => (
-                <option key={o.value} value={o.value}>{o.label} — {o.hours}</option>
-              ))}
+              {(staffMode ? STAFF_SLOT_OPTIONS : GUEST_SLOT_OPTIONS).map(o => {
+                const closed = slotCutoffPassed(o.value, date, staffMode);
+                return (
+                  <option key={o.value} value={o.value} disabled={closed}>
+                    {o.label} — {o.hours}{closed ? ' · closed for today' : ''}
+                  </option>
+                );
+              })}
             </select>
+            {slotCutoffPassed(slot, date, staffMode) && (
+              <p className="mt-1 text-[11px] text-rose-700">
+                <i className="fas fa-triangle-exclamation mr-1" aria-hidden="true"></i>
+                This slot is closed for today — Day visits close at 2 PM, Night / 24-hour stays at 4 PM. Pick a later date.
+              </p>
+            )}
           </label>
           {(slot === "24hr" || slot === "24hr-pm") && (
             <label className="block">
