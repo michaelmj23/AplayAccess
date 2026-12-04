@@ -554,6 +554,13 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
   const [extendSelected, setExtendSelected] = useState(null); // {type, nights}
   const [extendSubmitting, setExtendSubmitting] = useState(false);
   const [extendError, setExtendError] = useState('');
+  // Confirm-first flow mirror of the Reschedule / Damage pattern: the
+  // picker's "Confirm extension" button opens a ConfirmDialog with the
+  // scope + slot + new check-out + cost summary before the backend POST
+  // runs. Prevents accidental double-taps and makes the before/after
+  // visible so "I didn't mean to extend by 3 nights" complaints are
+  // self-evident at the counter.
+  const [extendConfirmOpen, setExtendConfirmOpen] = useState(false);
   // 'room' = extend this booking only. 'group' = extend every
   // Checked-In sibling in the reservation. The picker loads options
   // from the current booking's chain tip either way; the backend
@@ -1869,7 +1876,7 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
                         </div>
                         <div className="mt-3 flex gap-2">
                           <button type="button"
-                            onClick={submitExtend}
+                            onClick={() => setExtendConfirmOpen(true)}
                             disabled={extendSubmitting || !extendSelected}
                             className="flex-1 inline-flex items-center justify-center gap-1 bg-violet-600 hover:bg-violet-700 disabled:opacity-50 text-white text-xs font-semibold py-2 px-3 rounded"
                           >
@@ -3135,13 +3142,14 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
                         </button>
                       )}
                       {/* Per-sibling Extend trigger lives alongside
-                          "Extend all" so both bulk and single-room
-                          variants are one glance apart. Shown only
-                          when THIS specific sibling is Checked In;
-                          clicking opens the picker scoped to this
-                          booking's chain (same openExtendPicker('room')
-                          call the solo-booking button uses). */}
-                      {booking.status === 'Checked In' && (
+                          "Extend all" for sibling-specific views only.
+                          Hidden on the aggregated group row (booking.isGroup)
+                          where booking.roomType is the joined "A + B" label
+                          and the button is redundant with "Extend all". For
+                          a specific sibling (groupSize > 1 but not isGroup)
+                          it opens the picker scoped to this chain, same
+                          openExtendPicker('room') the solo button uses. */}
+                      {booking.status === 'Checked In' && !booking.isGroup && (
                         <button type="button" onClick={() => openExtendPicker('room')}
                           disabled={extendSubmitting}
                           className="inline-flex items-center justify-center min-h-11 px-4 py-2 bg-white border border-violet-400 text-violet-700 rounded text-sm font-medium hover:bg-violet-50 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:ring-offset-2">
@@ -3478,6 +3486,82 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
           const id = confirmRemoveDamageId;
           setConfirmRemoveDamageId(null);
           if (id != null) handleRemoveDamage(id);
+        }}
+      />
+
+      {/* Confirm BEFORE committing the extension — mirrors the
+          Reschedule / Damage confirm-first pattern. The POST writes a
+          BookingExtension row, bumps grand total, and (for group scope)
+          loops every eligible sibling. Showing the before/after here
+          catches "I didn't mean +3 nights" and "I didn't mean to extend
+          every room" fat-finger mistakes at the counter. info variant
+          because the extension is reversible via the row-level cancel
+          (while the new slot hasn't started). */}
+      <ConfirmDialog
+        open={extendConfirmOpen}
+        variant="info"
+        title={extendScope === 'group'
+          ? 'Extend every eligible room?'
+          : (Number(booking.groupSize ?? 1) > 1 && !booking.isGroup
+              ? `Extend ${booking.roomType} only?`
+              : 'Extend this stay?')}
+        message={(() => {
+          const opt = extendOptions?.options?.find(o => o.type === extendSelected?.type);
+          if (!opt) return null;
+          const nights = extendScope === 'group'
+            ? (opt.nights ?? 1)
+            : (Number(extendSelected?.nights) || opt.nights || 1);
+          // 24hr unit cost × nights for group preview (per sibling).
+          // Non-24hr options always show opt.total since nights is
+          // fixed to 1 server-side.
+          const perRoom = (opt.type === '24hr' || opt.type === '24hr-pm')
+            ? Number(opt.rate || 0) * nights
+            : Number(opt.total || opt.rate || 0);
+          const checkedInCount = extendScope === 'group' && Array.isArray(booking.groupSiblings)
+            ? booking.groupSiblings.filter(s => s.status === 'Checked In').length
+            : 1;
+          const SLOT_LABEL = { day: 'Day (7 AM–5 PM)', night: 'Night (6 PM–6 AM)', '24hr': '24-hour', '24hr-pm': '24-hour (PM start)' };
+          return (
+            <div className="space-y-2 text-sm">
+              <div className="rounded border border-violet-100 bg-violet-50 p-3 space-y-1.5">
+                <div className="flex justify-between gap-3">
+                  <span className="text-slate-600">Current end</span>
+                  <span className="font-medium text-slate-800 tabular-nums">{fmtDateTime(extendOptions?.current?.endsAt)}</span>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <span className="text-slate-600">New slot</span>
+                  <span className="font-medium text-violet-900">{SLOT_LABEL[opt.type] || opt.type}{(opt.type === '24hr' || opt.type === '24hr-pm') ? ` × ${nights} night${nights === 1 ? '' : 's'}` : ''}</span>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <span className="text-slate-600">New end</span>
+                  <span className="font-medium text-slate-800 tabular-nums">{fmtDateTime(opt.end)}</span>
+                </div>
+                <div className="flex justify-between gap-3 pt-1 border-t border-violet-100">
+                  <span className="text-slate-700 font-semibold">{extendScope === 'group' ? `Cost per room × ${checkedInCount}` : 'Cost added'}</span>
+                  <span className="font-bold text-violet-900 tabular-nums">
+                    {extendScope === 'group'
+                      ? `${fmtMoney(perRoom)} × ${checkedInCount} = ${fmtMoney(perRoom * checkedInCount)}`
+                      : fmtMoney(perRoom)}
+                  </span>
+                </div>
+              </div>
+              {extendScope === 'group' && (
+                <p className="text-[11px] text-slate-600">
+                  Backend re-validates each sibling; any whose chain tip can't accept this slot is skipped with a reason.
+                </p>
+              )}
+              <p className="text-[11px] text-slate-500">
+                Added to the balance, collect at checkout. Reversible via the row-level cancel while the new slot hasn't started.
+              </p>
+            </div>
+          );
+        })()}
+        confirmLabel={extendSubmitting ? 'Extending…' : 'Confirm extension'}
+        cancelLabel="Review"
+        onCancel={() => { if (!extendSubmitting) setExtendConfirmOpen(false); }}
+        onConfirm={() => {
+          setExtendConfirmOpen(false);
+          submitExtend();
         }}
       />
     </Modal>
