@@ -22,8 +22,16 @@ const FALLBACK_ENTRANCE_RATES = { day: 50, night: 80, '24hr': 100, '24hr-pm': 10
 // present (set at check-in) and falls back to guests × per-head rate so
 // the Total column isn't silently ₱0 for Pending / Confirmed rows —
 // mirrors the pattern used on Billing.jsx.
+//
+// Multi-room sibling guard: in a group reservation the entrance fee
+// lands on the LEAD sibling only (see WalkInController + checkIn-
+// Reservation). Non-lead siblings carry entrance_fee = 0 intentionally.
+// Without this guard the fallback would mint a phantom per-sibling
+// entrance and sibling rows showed Due balances even when the group
+// was fully paid.
 function calcEntrance(b, rates = FALLBACK_ENTRANCE_RATES) {
   if (b?.entranceFee != null && Number(b.entranceFee) > 0) return Number(b.entranceFee);
+  if (Number(b?.groupSize ?? 1) > 1) return 0;
   const rate = rates[b?.bookingType ?? 'day'] ?? 50;
   return Number(b?.guests ?? 1) * rate;
 }

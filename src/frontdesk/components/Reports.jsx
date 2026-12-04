@@ -85,6 +85,10 @@ const todayStr = () => localDateStr();
 const FALLBACK_RATES = { day: 50, night: 80, '24hr': 100, '24hr-pm': 100 };
 function calcEntrance(b, entranceRates = FALLBACK_RATES) {
   if (b.entranceFee != null && Number(b.entranceFee) > 0) return Number(b.entranceFee);
+  // Multi-room sibling: entrance lead-only convention applies here too
+  // (see Billing.jsx / WalkInController). Siblings carry stored 0;
+  // falling back would over-count entrance across the group total.
+  if (Number(b?.groupSize ?? 1) > 1) return 0;
   const rate = entranceRates[b.bookingType ?? 'day'] ?? 50;
   return (b.guests ?? 1) * rate;
 }

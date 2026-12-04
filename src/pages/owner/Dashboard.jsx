@@ -28,6 +28,10 @@ ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, ArcEleme
 const FALLBACK_RATES = { day: 50, night: 80, '24hr': 100, '24hr-pm': 100 };
 function calcEntrance(b, entranceRates = FALLBACK_RATES) {
   if (b.entranceFee != null && Number(b.entranceFee) > 0) return Number(b.entranceFee);
+  // Multi-room sibling guard — entrance lands on the LEAD sibling
+  // only in a group reservation. Non-lead siblings carry stored 0;
+  // the fallback would over-count entrance in owner KPIs.
+  if (Number(b?.groupSize ?? 1) > 1) return 0;
   const rate = entranceRates[b.bookingType ?? 'day'] ?? 50;
   return (b.guests ?? 1) * rate;
 }

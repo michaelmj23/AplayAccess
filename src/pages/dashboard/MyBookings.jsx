@@ -130,6 +130,13 @@ const ENTRANCE_RATE_FALLBACK = { day: 50, night: 80, '24hr': 100, '24hr-pm': 100
 function effectiveEntrance(b, rates = ENTRANCE_RATE_FALLBACK) {
   const stored = Number(b?.entranceFee ?? 0);
   if (stored > 0) return stored;
+  // Multi-room sibling guard: entrance fee lands on the LEAD sibling
+  // only in a group reservation (see WalkInController + checkIn-
+  // Reservation). Non-lead siblings carry stored entrance_fee = 0 on
+  // purpose. Without this guard the per-row fallback mints a phantom
+  // entrance on every sibling row, showing a Fully-Paid guest as
+  // owing money on the sibling display.
+  if (Number(b?.groupSize ?? 1) > 1) return 0;
   const rate = rates[b?.bookingType ?? 'day'] ?? 50;
   return Number(b?.guests ?? 1) * rate;
 }

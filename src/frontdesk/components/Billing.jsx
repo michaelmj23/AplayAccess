@@ -22,6 +22,12 @@ const FALLBACK_RATES = { day: 50, night: 80, '24hr': 100, '24hr-pm': 100 };
 function calcEntrance(b, entranceRates = FALLBACK_RATES) {
   // Use stored value if available (after check-in), otherwise compute from guests × rate
   if (b.entranceFee != null && Number(b.entranceFee) > 0) return Number(b.entranceFee);
+  // Multi-room sibling: entrance lands on the LEAD sibling only
+  // (lead-only attribution — see WalkInController + checkInReservation).
+  // Trust the stored 0 instead of falling back; otherwise Due balances
+  // on sibling rows show phantom entrance owed even when the group's
+  // been fully paid.
+  if (Number(b?.groupSize ?? 1) > 1) return 0;
   const rate = entranceRates[b.bookingType ?? 'day'] ?? 50;
   return (b.guests ?? 1) * rate;
 }

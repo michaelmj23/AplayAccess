@@ -40,10 +40,13 @@ const FALLBACK_RATES = { day: 50, night: 80, '24hr': 100, '24hr-pm': 100 };
 function entranceFeeForBooking(booking, rates = FALLBACK_RATES) {
   const type   = booking.bookingType ?? 'day';
   const rate   = rates[type] ?? FALLBACK_RATES[type] ?? 50;
-  // Use stored DB value when available (after check-in/walk-in); otherwise compute expected
-  const amount = (booking.entranceFee != null && Number(booking.entranceFee) > 0)
-    ? Number(booking.entranceFee)
-    : (booking.guests ?? 1) * rate;
+  // Use stored DB value when available (after check-in/walk-in); otherwise compute expected.
+  // Multi-room sibling guard: non-lead siblings carry stored entrance_fee = 0 by design
+  // (lead-only attribution). Fall through to 0 rather than an inflated per-row estimate.
+  const stored = Number(booking?.entranceFee ?? 0);
+  const amount = (booking.entranceFee != null && stored > 0)
+    ? stored
+    : (Number(booking?.groupSize ?? 1) > 1 ? 0 : (booking.guests ?? 1) * rate);
   return { rate, amount };
 }
 

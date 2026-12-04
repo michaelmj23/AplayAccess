@@ -13,6 +13,12 @@ const FALLBACK_RATES = { day: 50, night: 80, '24hr': 100, '24hr-pm': 100 };
 // matches whatever the parent table would show.
 function calcEntrance(b, rates = FALLBACK_RATES) {
   if (b?.entranceFee != null && Number(b.entranceFee) > 0) return Number(b.entranceFee);
+  // Multi-room sibling: entrance lives on the LEAD only (lead-only
+  // attribution — see WalkInController). Non-lead siblings have
+  // stored entrance_fee = 0 by design. Falling back to per-row
+  // estimate would show Fully-Paid guests as owing a phantom gate
+  // fee on their sibling pills.
+  if (Number(b?.groupSize ?? 1) > 1) return 0;
   const rate = rates[b?.bookingType ?? 'day'] ?? 50;
   return Number(b?.guests ?? 1) * rate;
 }
