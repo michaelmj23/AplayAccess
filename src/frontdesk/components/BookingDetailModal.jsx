@@ -37,6 +37,29 @@ import ConfirmDialog from '../../components/ui/ConfirmDialog.jsx';
 // for legacy bookings created before the flexible 24hr start-hour.
 const FALLBACK_RATES = { day: 50, night: 80, '24hr': 100, '24hr-pm': 100 };
 
+// ISO (YYYY-MM-DD) local-date arithmetic — mirrors WalkIn.jsx so the
+// extend-stay 24hr date picker uses the same semantics as the walk-in
+// check-out picker (local calendar days, no timezone surprises).
+function addDaysIso(iso, n) {
+  if (!iso) return "";
+  const [y, m, d] = iso.split("-").map(Number);
+  if (!y || !m || !d) return "";
+  const dt = new Date(y, m - 1, d);
+  dt.setDate(dt.getDate() + n);
+  const yy = dt.getFullYear();
+  const mm = String(dt.getMonth() + 1).padStart(2, "0");
+  const dd = String(dt.getDate()).padStart(2, "0");
+  return `${yy}-${mm}-${dd}`;
+}
+function diffDaysIso(startIso, endIso) {
+  if (!startIso || !endIso) return 0;
+  const [sy, sm, sd] = startIso.split("-").map(Number);
+  const [ey, em, ed] = endIso.split("-").map(Number);
+  const a = new Date(sy, sm - 1, sd);
+  const b = new Date(ey, em - 1, ed);
+  return Math.round((b - a) / 86400000);
+}
+
 function entranceFeeForBooking(booking, rates = FALLBACK_RATES) {
   const type   = booking.bookingType ?? 'day';
   const rate   = rates[type] ?? FALLBACK_RATES[type] ?? 50;
@@ -1842,30 +1865,39 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
                                     </span>
                                   </p>
                                 </button>
-                                {active && isMulti && (
-                                  <div className="mt-2 flex items-center justify-between rounded bg-amber-50 border border-amber-200 px-2 py-1">
-                                    <span className="text-[11px] text-amber-900">
-                                      <i className="fas fa-moon mr-1"></i>Nights
-                                    </span>
-                                    <div className="flex items-center gap-1.5">
-                                      <button type="button"
-                                        onClick={() => setExtendSelected(s => ({ ...s, nights: Math.max(1, (s.nights || 1) - 1) }))}
-                                        disabled={(extendSelected.nights || 1) <= 1}
-                                        className="w-6 h-6 rounded bg-white border border-amber-300 text-amber-700 text-[10px] font-bold disabled:opacity-40"
-                                        aria-label="Decrease nights"
-                                      ><i className="fas fa-minus"></i></button>
-                                      <span className="min-w-[2rem] text-center text-xs font-bold text-amber-900 tabular-nums">
-                                        {extendSelected.nights || 1}
-                                      </span>
-                                      <button type="button"
-                                        onClick={() => setExtendSelected(s => ({ ...s, nights: Math.min(30, (s.nights || 1) + 1) }))}
-                                        disabled={(extendSelected.nights || 1) >= 30}
-                                        className="w-6 h-6 rounded bg-white border border-amber-300 text-amber-700 text-[10px] font-bold disabled:opacity-40"
-                                        aria-label="Increase nights"
-                                      ><i className="fas fa-plus"></i></button>
+                                {active && isMulti && (() => {
+                                  // Mirror WalkIn's check-out date picker:
+                                  // staff picks a date, nights = diff from
+                                  // the slot's start date. 24hr slot start
+                                  // is 7 AM, end is 6 AM next calendar day,
+                                  // so check-out date = start date + N.
+                                  const startIso = (opt.start || '').slice(0, 10);
+                                  const curNights = Math.max(1, Math.min(30, Number(extendSelected.nights) || 1));
+                                  return (
+                                    <div className="mt-2 rounded border border-amber-200 bg-amber-50 px-2 py-2">
+                                      <div className="flex items-center justify-between text-[11px] text-amber-900 mb-1.5">
+                                        <span>
+                                          <i className="fas fa-moon mr-1"></i>Check-out date
+                                        </span>
+                                        <span className="font-bold tabular-nums">
+                                          {curNights} {curNights === 1 ? 'night' : 'nights'}
+                                        </span>
+                                      </div>
+                                      <input
+                                        type="date"
+                                        value={addDaysIso(startIso, curNights)}
+                                        min={addDaysIso(startIso, 1)}
+                                        max={addDaysIso(startIso, 30)}
+                                        onChange={(e) => {
+                                          const n = diffDaysIso(startIso, e.target.value);
+                                          if (n >= 1 && n <= 30) setExtendSelected(s => ({ ...s, nights: n }));
+                                        }}
+                                        className="w-full rounded border border-amber-300 bg-white px-2 py-1 text-xs text-amber-900 focus:outline-none focus:ring-2 focus:ring-amber-400"
+                                        aria-label="Extension check-out date"
+                                      />
                                     </div>
-                                  </div>
-                                )}
+                                  );
+                                })()}
                               </div>
                             );
                           })}
