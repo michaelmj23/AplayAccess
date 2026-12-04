@@ -2800,7 +2800,13 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
                     if (!target || qty <= 1) return null;
                     const labels = Array.isArray(target.unit_labels) ? target.unit_labels : [];
                     const takenSet = new Set();
-                    (bookings ?? []).forEach(b => {
+                    // allBookings is the state populated when the Transfer
+                    // picker opens (see setAllBookings around line 374) —
+                    // NOT a `bookings` prop. Earlier version referenced an
+                    // undeclared `bookings`, which threw a ReferenceError
+                    // the moment a multi-unit room was picked and crashed
+                    // the whole BookingDetailModal to a white screen.
+                    (allBookings ?? []).forEach(b => {
                       if (Number(b.roomId) !== Number(target.id)) return;
                       if (!b.assignedUnit) return;
                       if (['Cancelled', 'Completed', 'No-Show'].includes(b.status)) return;
