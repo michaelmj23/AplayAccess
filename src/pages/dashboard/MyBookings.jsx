@@ -36,10 +36,13 @@ function canReschedule(b) {
   if (!b || b.status !== "Confirmed") return false;
   if (Number(b.paidAmount ?? 0) <= 0) return false;
   const inGrace = isInGraceWindow(b);
-  // 1-per-booking cap is relaxed inside the grace window so a guest
-  // who already made one correction can still fix a second oversight
-  // if they're quick about it.
-  if (!inGrace && Number(b.rescheduleCount ?? 0) >= 1) return false;
+  // 1-per-booking cap is lifted (but not removed) inside the grace
+  // window — 3 total changes during grace, 1 outside. After hitting
+  // the grace ceiling the button goes away; guests need the resort
+  // contact flow for further changes, same as the outside-grace rule.
+  const count = Number(b.rescheduleCount ?? 0);
+  const ceiling = inGrace ? 3 : 1;
+  if (count >= ceiling) return false;
   // Walk-in counter bookings aren't eligible for self-serve reschedule
   // from the website — staff handles those at the counter per policy
   // (CLAUDE.md). These bookings can appear in a guest's MyBookings when
@@ -57,10 +60,16 @@ function canReschedule(b) {
   if (!b.checkIn) return false;
   const ci = new Date(String(b.checkIn).replace(" ", "T"));
   if (Number.isNaN(ci.getTime())) return false;
-  // 24-hour lead time is relaxed inside the grace window; the row can
-  // still re-rescheduled even when check-in is less than 24h away, as
-  // long as the new slot itself is in the future (backend enforces).
-  if (inGrace) return ci > new Date();
+  // 24-hour lead time is relaxed inside the grace window. The row can
+  // still re-rescheduled when the current check-in is less than 24h
+  // away, but the new slot must be at least 2 hours out — same floor
+  // the backend enforces (BookingController::reschedule). Outside
+  // grace the normal 24-hour rule applies to the current check-in.
+  if (inGrace) {
+    const twoHoursFromNow = new Date();
+    twoHoursFromNow.setHours(twoHoursFromNow.getHours() + 2);
+    return ci > twoHoursFromNow;
+  }
   const cutoff = new Date();
   cutoff.setHours(cutoff.getHours() + 24);
   return ci > cutoff;

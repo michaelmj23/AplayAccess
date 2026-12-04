@@ -1,11 +1,16 @@
 import { useEffect, useMemo, useState } from "react";
 import Modal from "./Modal";
+import ConfirmDialog from "../ui/ConfirmDialog";
 import { api } from "../../lib/api";
 import { getResortRooms } from "../../lib/resortApi";
 import { rescheduleBooking } from "../../lib/bookingApi";
 import { staffRescheduleBooking } from "../../lib/frontdeskApi";
 import { RESORT_ID } from "../../lib/config";
 import { fmtMoney } from "../../lib/format";
+
+// Fallback room thumbnail when the catalog row has no image.
+// Public asset so the image works offline / without Cloudinary.
+const ROOM_IMAGE_FALLBACK = "/cottage.svg";
 
 /**
  * Guest-initiated reschedule / room transfer modal. Opens from
@@ -119,6 +124,11 @@ export default function RescheduleModal({
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError]           = useState("");
+  // Confirm-first flow — click Confirm, review summary dialog, then
+  // actually submit. Prevents accidental double-taps and surfaces the
+  // before/after side-by-side so guests can't say "I didn't mean to
+  // pick that slot." Staff mode keeps the same pattern for symmetry.
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   // Grace-window flag is sampled on open (the modal typically closes on
   // success/cancel well within 10 min, so sampling once is fine); it
@@ -548,19 +558,24 @@ export default function RescheduleModal({
         </div>
 
         {/* Grace-window banner — surfaces the relaxed rules so the
-            guest knows this change won't count against the one-per-
-            booking cap and that same-day slots are reachable. */}
-        {inGrace && (
-          <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 mb-4 text-xs text-amber-900">
-            <p className="font-semibold">
-              <i className="fas fa-clock mr-1" aria-hidden="true"></i>
-              Fresh booking — unlimited changes for the first 10 minutes.
-            </p>
-            <p className="mt-0.5 text-amber-800">
-              This fix won't count against your one allowed change, and same-day slots are open. The usual 24-hour rule returns once the window closes.
-            </p>
-          </div>
-        )}
+            guest knows how many quick changes are left and that
+            same-day slots are reachable (subject to a 2-hour head
+            room so staff can re-prep the room). */}
+        {inGrace && (() => {
+          const used = Number(booking?.rescheduleCount ?? 0);
+          const left = Math.max(0, 3 - used);
+          return (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 mb-4 text-xs text-amber-900">
+              <p className="font-semibold">
+                <i className="fas fa-clock mr-1" aria-hidden="true"></i>
+                Fresh booking — {left === 1 ? 'one quick change left' : `${left} quick changes left`} in the first 10 minutes.
+              </p>
+              <p className="mt-0.5 text-amber-800">
+                Same-day slots are open as long as the new check-in is at least 2 hours from now. The usual 24-hour rule returns once the window closes.
+              </p>
+            </div>
+          );
+        })()}
 
         {/* Target picker — hidden in 'room' mode (staff is only
             changing rooms; the schedule is locked). */}
@@ -644,8 +659,18 @@ export default function RescheduleModal({
                         ${isPicked ? "border-sky-500 bg-sky-50 ring-2 ring-sky-200" : "border-slate-200 bg-white"}
                         ${disabled ? "opacity-50 cursor-not-allowed" : "hover:border-sky-400 hover:bg-sky-50"}
                       `}>
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="min-w-0">
+                      <div className="flex items-center gap-3">
+                        {/* Room thumbnail — gives the guest a visual
+                            handle on which room they're picking. 48x48
+                            keeps the card compact; fallback cottage.svg
+                            covers rooms with no catalog image (and
+                            images that 404). */}
+                        <img
+                          src={r.image || ROOM_IMAGE_FALLBACK}
+                          alt=""
+                          onError={e => { if (e.currentTarget.src !== window.location.origin + ROOM_IMAGE_FALLBACK) e.currentTarget.src = ROOM_IMAGE_FALLBACK; }}
+                          className="w-12 h-12 rounded-md object-cover bg-slate-100 shrink-0" />
+                        <div className="min-w-0 flex-1">
                           <p className="text-sm font-medium text-slate-900 truncate">
                             {r.name}
                             {isCurrent && <span className="ml-1.5 text-[10px] text-slate-500 font-normal">(current room)</span>}
@@ -834,7 +859,7 @@ export default function RescheduleModal({
             className="px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 rounded-md disabled:opacity-50">
             Cancel
           </button>
-          <button type="button" onClick={handleConfirm} disabled={!canSubmit || submitting}
+          <button type="button" onClick={() => setConfirmOpen(true)} disabled={!canSubmit || submitting}
             className="px-4 py-1.5 text-xs font-semibold text-white bg-sky-600 hover:bg-sky-700 rounded-md disabled:opacity-50 disabled:cursor-not-allowed">
             {submitting
               ? <><i className="fas fa-spinner fa-spin mr-1" />Updating…</>
@@ -846,6 +871,58 @@ export default function RescheduleModal({
           </button>
         </div>
       </div>
+
+      {/* Confirm-first summary dialog. Shows Current → New side-by-side
+          so the guest/staff sees exactly what's about to change before
+          the backend writes. Info variant (not danger) because the
+          action is reversible via the Undo toast and the grace window. */}
+      <ConfirmDialog
+        open={confirmOpen && !!targetRoom}
+        title={staffMode ? "Reschedule this booking?" : "Confirm your change"}
+        variant="info"
+        confirmLabel={submitting ? "Updating…" : (staffMode ? "Yes, reschedule" : "Yes, change it")}
+        cancelLabel="Go back"
+        onCancel={() => { if (!submitting) setConfirmOpen(false); }}
+        onConfirm={async () => {
+          await handleConfirm();
+          setConfirmOpen(false);
+        }}
+        message={targetRoom ? (
+          <div className="text-left space-y-3">
+            <p className="text-sm text-slate-600">
+              {staffMode
+                ? "Review the change before applying — the room, date, and slot will be updated and the booking re-priced."
+                : "Review your change before confirming. The booking will be updated with the new room and schedule below."}
+            </p>
+            <div className="rounded-md border border-slate-200 bg-slate-50 p-3 text-xs space-y-2">
+              <div>
+                <p className="text-[10px] uppercase tracking-wide text-slate-500 font-semibold mb-0.5">Current</p>
+                <p className="text-slate-900">
+                  <span className="font-medium">{currentRoomName}</span> · {currentDate} · {currentSlot}
+                </p>
+              </div>
+              <div className="border-t border-slate-200 pt-2">
+                <p className="text-[10px] uppercase tracking-wide text-sky-700 font-semibold mb-0.5">New</p>
+                <p className="text-slate-900">
+                  <span className="font-medium">{targetRoom.name}</span> · {date} · {slot}
+                  {nights > 1 ? ` · ${nights} nights` : ""}
+                </p>
+                <p className="text-slate-600 mt-0.5">
+                  New total: <span className="font-semibold text-slate-900">{fmtMoney(newTotal)}</span>
+                  {(newTotal - paidAmount) > 0.01 && (
+                    <span className="ml-1 text-rose-700">· {fmtMoney(newTotal - paidAmount)} balance at check-in</span>
+                  )}
+                </p>
+              </div>
+            </div>
+            {droppedFixtureNames.length > 0 && (
+              <p className="text-[11px] text-rose-700 bg-rose-50 border border-rose-200 rounded px-2 py-1.5">
+                <i className="fas fa-triangle-exclamation mr-1" aria-hidden="true"></i>
+                These extras won't carry over: {droppedFixtureNames.join(", ")}.
+              </p>
+            )}
+          </div>
+        ) : null} />
     </Modal>
   );
 }
