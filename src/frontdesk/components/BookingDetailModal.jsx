@@ -24,7 +24,7 @@ import {
   removeDamage,
 } from '../../lib/frontdeskApi';
 import { api } from '../../lib/api';
-import { applyPromoToBooking } from '../../lib/adminApi';
+import { applyPromoToBooking, applyPromoToReservation } from '../../lib/adminApi';
 import { fmtDateTime, fmtMoney, fmtGuestEmail } from '../../lib/format';
 import useFocusTrap from '../../hooks/useFocusTrap.js';
 import { useNotifications } from '../../context/NotificationContext.jsx';
@@ -831,11 +831,26 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
     setPromoLoading(true);
     setPromoError('');
     try {
-      const res = await applyPromoToBooking(booking.bookingId, promoInput.trim());
-      const code = res.data.promo_code;
-      applyUpdate({ promoCode: code, discount: res.data.discount, total: res.data.total });
-      setPromoInput('');
-      showToast?.(`Promo code "${code}" applied. Discount: ${fmtMoney(res.data.discount)}`, 'success');
+      // On the aggregated group row, route to the reservation-level
+      // endpoint so the discount pro-rates across every eligible
+      // sibling (mirrors online multi-room checkout). On any other
+      // view, the per-booking endpoint is correct — one room, one
+      // discount.
+      if (booking.isGroup && booking.reservationId) {
+        const res = await applyPromoToReservation(booking.reservationId, promoInput.trim());
+        setPromoInput('');
+        // No local applyUpdate here — sibling totals changed server-side;
+        // onReload refetches the parent list so the group row's summed
+        // total / outstanding reflect the new discounted siblings.
+        onReload?.();
+        showToast?.(res.data?.message || `Promo applied across ${res.data?.siblings?.length ?? 0} room(s).`, 'success');
+      } else {
+        const res = await applyPromoToBooking(booking.bookingId, promoInput.trim());
+        const code = res.data.promo_code;
+        applyUpdate({ promoCode: code, discount: res.data.discount, total: res.data.total });
+        setPromoInput('');
+        showToast?.(`Promo code "${code}" applied. Discount: ${fmtMoney(res.data.discount)}`, 'success');
+      }
     } catch (err) {
       setPromoError(err?.response?.data?.message || 'Invalid promo code.');
     } finally {
@@ -2154,9 +2169,16 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
                 </div>
               </div>
             )}
-            {!['Completed','Cancelled'].includes(booking.status) && !booking.promoCode && !booking.isGroup && (
+            {!['Completed','Cancelled'].includes(booking.status) && !booking.promoCode && (
               <div className="col-span-2">
-                <p className="text-xs text-slate-500 mb-1">Apply Promo Code</p>
+                <p className="text-xs text-slate-500 mb-1">
+                  Apply Promo Code
+                  {booking.isGroup && (
+                    <span className="ml-1 text-[11px] text-indigo-600 font-normal">
+                      · applies across every eligible room (pro-rated)
+                    </span>
+                  )}
+                </p>
                 <div className="flex gap-2">
                   <input
                     type="text"
@@ -2178,19 +2200,6 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
                   </button>
                 </div>
                 {promoError && <p className="text-xs text-rose-500 mt-1">{promoError}</p>}
-              </div>
-            )}
-            {/* Group-row explainer: the per-booking promo endpoint
-                would only discount the lead sibling's room rate, which
-                is almost never what staff wants when applying from the
-                group modal. Direct them to open the specific sibling
-                instead. */}
-            {!['Completed','Cancelled'].includes(booking.status) && booking.isGroup && (
-              <div className="col-span-2">
-                <p className="text-[11px] text-slate-500 italic">
-                  <i className="fas fa-tag mr-1 text-slate-400" aria-hidden="true"></i>
-                  Promo codes apply per room. Open a specific room below to add a code there.
-                </p>
               </div>
             )}
             <div className="col-span-2">

@@ -39,6 +39,12 @@ export const deleteAdminUser   = (id)       => api.delete(`/api/admin/users/${id
 // ── Bookings / Transactions ───────────────────────────────────────────────────
 export const getAdminBookings       = ()              => api.get('/api/admin/bookings');
 export const applyPromoToBooking    = (id, promoCode) => api.patch(`/api/admin/bookings/${id}/promo`, { promo_code: promoCode });
+// Reservation-level bulk promo apply. Backend pro-rates the discount
+// across every eligible sibling by room_rate × nights share — same
+// semantics as online multi-room booking creation. Siblings in
+// Completed / Cancelled / No-Show are left alone.
+export const applyPromoToReservation = (reservationId, promoCode) =>
+  api.post(`/api/admin/reservations/${reservationId}/promo`, { promo_code: promoCode });
 
 // ── Reviews ──────────────────────────────────────────────────────────────────
 export const getAdminReviews   = ()         => api.get('/api/admin/reviews');
