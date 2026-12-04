@@ -28,51 +28,63 @@ function isInGraceWindow(b) {
   return graceMsLeft(b) > 0;
 }
 
-// UI gate for the Change button. Mirrors the backend policy in
-// Api\BookingController::reschedule so a visible button always has
-// a chance of succeeding. Must be visible → backend validates →
-// backend may still 422 (e.g. target room fully booked for new slot).
-function canReschedule(b) {
+// Whether the Change button should appear at all on this row. Hides
+// only for rows where "change booking" is nonsensical — not Confirmed
+// yet (Pending needs Continue Payment, Checked In/Completed/Cancelled
+// are past that stage) or no money collected (unpaid online draft).
+// Everything else renders the button; if the action isn't currently
+// allowed, rescheduleBlockedReason() returns a string explaining why
+// and the button is disabled with a tooltip instead of hidden. Keeps
+// the surface predictable so guests don't wonder "where did the
+// Change button go?"
+function showsReschedule(b) {
   if (!b || b.status !== "Confirmed") return false;
   if (Number(b.paidAmount ?? 0) <= 0) return false;
+  return true;
+}
+
+// If reschedule can't proceed right now, return a short user-facing
+// explanation. Null means "go ahead, it's clickable." Mirrors the
+// backend gates in Api\BookingController::reschedule — if the
+// backend adds a new refusal, surface it here too so the UI matches.
+function rescheduleBlockedReason(b) {
+  if (!b) return null;
+  // Walk-in / counter payment — not self-serve. We rely on the
+  // backend-computed `paidOnline` flag (true when there's a Xendit
+  // invoice id or a legacy 'Online' payment_method). Don't infer
+  // from `paymentMethod` alone — after Xendit confirms, the backend
+  // overwrites 'Online' with the channel label ('GCash' / 'Maya' /
+  // 'Card'), so a plain string check would wrongly reject online guests.
+  if (b.paidOnline === false) {
+    return "This booking was paid at the counter — please contact the resort to change it.";
+  }
   const inGrace = isInGraceWindow(b);
-  // 1-per-booking cap is lifted (but not removed) inside the grace
-  // window — 3 total changes during grace, 1 outside. After hitting
-  // the grace ceiling the button goes away; guests need the resort
-  // contact flow for further changes, same as the outside-grace rule.
   const count = Number(b.rescheduleCount ?? 0);
   const ceiling = inGrace ? 3 : 1;
-  if (count >= ceiling) return false;
-  // Walk-in counter bookings aren't eligible for self-serve reschedule
-  // from the website — staff handles those at the counter per policy
-  // (CLAUDE.md). These bookings can appear in a guest's MyBookings when
-  // the walk-in was account-linked by email/phone at creation; without
-  // this gate the "Change Booking" button showed on their rows and the
-  // backend let them through.
-  //
-  // We rely on the backend-computed `paidOnline` flag (true when the
-  // booking has a Xendit invoice id or a legacy 'Online' payment_method
-  // string). Don't infer from `paymentMethod` alone — after Xendit
-  // confirms, the backend overwrites 'Online' with the channel label
-  // ('GCash' / 'Maya' / 'Card'), so a plain string check would wrongly
-  // block the very online-paid guests we want to allow.
-  if (b.paidOnline === false) return false;
-  if (!b.checkIn) return false;
+  if (count >= ceiling) {
+    return inGrace
+      ? "You've used all 3 quick changes in the grace window. Contact the resort for further changes."
+      : "You've already changed this booking once. Contact the resort for further changes.";
+  }
+  if (!b.checkIn) return "Check-in date missing — please contact the resort.";
   const ci = new Date(String(b.checkIn).replace(" ", "T"));
-  if (Number.isNaN(ci.getTime())) return false;
-  // 24-hour lead time is relaxed inside the grace window. The row can
-  // still re-rescheduled when the current check-in is less than 24h
-  // away, but the new slot must be at least 2 hours out — same floor
-  // the backend enforces (BookingController::reschedule). Outside
-  // grace the normal 24-hour rule applies to the current check-in.
+  if (Number.isNaN(ci.getTime())) return "Check-in date couldn't be read.";
+  // Lead-time floor: 2h inside grace, 24h outside. Same floor the
+  // backend enforces.
   if (inGrace) {
     const twoHoursFromNow = new Date();
     twoHoursFromNow.setHours(twoHoursFromNow.getHours() + 2);
-    return ci > twoHoursFromNow;
+    if (ci <= twoHoursFromNow) {
+      return "Check-in is less than 2 hours away — contact the resort for urgent changes.";
+    }
+  } else {
+    const cutoff = new Date();
+    cutoff.setHours(cutoff.getHours() + 24);
+    if (ci <= cutoff) {
+      return "Changes close 24 hours before check-in. Contact the resort for urgent changes.";
+    }
   }
-  const cutoff = new Date();
-  cutoff.setHours(cutoff.getHours() + 24);
-  return ci > cutoff;
+  return null;
 }
 
 // Map a MyBookings row (list shape) to the resumeBooking prop shape
@@ -979,27 +991,36 @@ export default function MyBookings() {
                         </button>
                       )}
                       {/* Self-reschedule / room transfer — Confirmed only,
-                          paid online, >24h lead time, 1 change max. Backend
-                          enforces all of these; button visibility mirrors
-                          so staff don't field "the button did nothing"
-                          tickets. Inside the 10-min post-payment grace
-                          window the button is highlighted amber and
-                          the 1-change cap + 24h lead-time rule are
-                          relaxed — see isInGraceWindow() above. */}
-                      {canReschedule(b) && (
-                        <button onClick={() => setRescheduling(b)}
-                          title={isInGraceWindow(b)
-                            ? "You just booked — changes are free for the first 10 minutes."
-                            : "Change your booking (one change allowed; at least 24 hours before check-in)."}
-                          className={`inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded-lg whitespace-nowrap ${
-                            isInGraceWindow(b)
-                              ? "bg-amber-100 text-amber-800 hover:bg-amber-200 ring-1 ring-amber-200"
-                              : "bg-sky-100 text-sky-700 hover:bg-sky-200"
-                          }`}>
-                          <i className="fas fa-calendar-pen text-[10px]" />
-                          {isInGraceWindow(b) ? "Change (free)" : "Change"}
-                        </button>
-                      )}
+                          paid online. Always rendered for showsReschedule(b)
+                          rows; blocked cases (used all changes, too close
+                          to check-in, counter-paid) render disabled with a
+                          tooltip reason so guests understand the state
+                          instead of hunting for a missing button. Inside
+                          the 10-min post-payment grace window the button
+                          is highlighted amber (3 free changes + 2h lead-
+                          time floor). */}
+                      {showsReschedule(b) && (() => {
+                        const reason = rescheduleBlockedReason(b);
+                        const inGrace = isInGraceWindow(b);
+                        const blocked = !!reason;
+                        return (
+                          <button onClick={() => !blocked && setRescheduling(b)}
+                            disabled={blocked}
+                            title={reason || (inGrace
+                              ? "You just booked — changes are free for the first 10 minutes."
+                              : "Change your booking (one change allowed; at least 24 hours before check-in).")}
+                            className={`inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded-lg whitespace-nowrap ${
+                              blocked
+                                ? "bg-slate-100 text-slate-400 cursor-not-allowed"
+                                : inGrace
+                                  ? "bg-amber-100 text-amber-800 hover:bg-amber-200 ring-1 ring-amber-200"
+                                  : "bg-sky-100 text-sky-700 hover:bg-sky-200"
+                            }`}>
+                            <i className="fas fa-calendar-pen text-[10px]" />
+                            {inGrace && !blocked ? "Change (free)" : "Change"}
+                          </button>
+                        );
+                      })()}
                       {b.status === "Completed" && !b.hasReview && (
                         <button onClick={() => setReviewing(b)}
                           className="inline-flex items-center gap-1 text-[11px] bg-amber-100 text-amber-700 px-2 py-1 rounded-lg hover:bg-amber-200 whitespace-nowrap">
@@ -1184,20 +1205,28 @@ export default function MyBookings() {
                   {(b.status === "Pending" || b.status === "Confirmed") && (
                     <button onClick={() => setCancelling(b)} className="text-xs bg-rose-100 text-rose-700 px-2 py-1 rounded-lg">Cancel</button>
                   )}
-                  {canReschedule(b) && (
-                    <button onClick={() => setRescheduling(b)}
-                      title={isInGraceWindow(b)
-                        ? "You just booked — changes are free for the first 10 minutes."
-                        : "Change your booking (one change allowed; at least 24 hours before check-in)."}
-                      className={`text-xs px-2 py-1 rounded-lg ${
-                        isInGraceWindow(b)
-                          ? "bg-amber-100 text-amber-800 ring-1 ring-amber-200"
-                          : "bg-sky-100 text-sky-700"
-                      }`}>
-                      <i className="fas fa-calendar-pen mr-1" />
-                      {isInGraceWindow(b) ? "Change (free)" : "Change"}
-                    </button>
-                  )}
+                  {showsReschedule(b) && (() => {
+                    const reason = rescheduleBlockedReason(b);
+                    const inGrace = isInGraceWindow(b);
+                    const blocked = !!reason;
+                    return (
+                      <button onClick={() => !blocked && setRescheduling(b)}
+                        disabled={blocked}
+                        title={reason || (inGrace
+                          ? "You just booked — changes are free for the first 10 minutes."
+                          : "Change your booking (one change allowed; at least 24 hours before check-in).")}
+                        className={`text-xs px-2 py-1 rounded-lg ${
+                          blocked
+                            ? "bg-slate-100 text-slate-400 cursor-not-allowed"
+                            : inGrace
+                              ? "bg-amber-100 text-amber-800 ring-1 ring-amber-200"
+                              : "bg-sky-100 text-sky-700"
+                        }`}>
+                        <i className="fas fa-calendar-pen mr-1" />
+                        {inGrace && !blocked ? "Change (free)" : "Change"}
+                      </button>
+                    );
+                  })()}
                   {b.status === "Completed" && !b.hasReview && (
                     <button onClick={() => setReviewing(b)} className="text-xs bg-amber-100 text-amber-700 px-2 py-1 rounded-lg">
                       <i className="fas fa-star mr-1" />Review
@@ -1570,20 +1599,36 @@ export default function MyBookings() {
                 <button onClick={() => { setSelected(null); setCancelling(selected); }}
                   className="px-4 py-2 bg-rose-100 text-rose-700 rounded-xl text-sm hover:bg-rose-200">Cancel Booking</button>
               )}
-              {canReschedule(selected) && (
-                <button onClick={() => { setSelected(null); setRescheduling(selected); }}
-                  title={isInGraceWindow(selected)
-                    ? "You just booked — changes are free for the first 10 minutes."
-                    : "Change your booking (one change allowed; at least 24 hours before check-in)."}
-                  className={`px-4 py-2 rounded-xl text-sm ${
-                    isInGraceWindow(selected)
-                      ? "bg-amber-100 text-amber-800 hover:bg-amber-200 ring-1 ring-amber-200"
-                      : "bg-sky-100 text-sky-700 hover:bg-sky-200"
-                  }`}>
-                  <i className="fas fa-calendar-pen mr-1" />
-                  {isInGraceWindow(selected) ? "Change Booking (free)" : "Change Booking"}
-                </button>
-              )}
+              {showsReschedule(selected) && (() => {
+                const reason = rescheduleBlockedReason(selected);
+                const inGrace = isInGraceWindow(selected);
+                const blocked = !!reason;
+                return (
+                  <div className="flex flex-col items-end gap-1">
+                    <button onClick={() => { if (blocked) return; setSelected(null); setRescheduling(selected); }}
+                      disabled={blocked}
+                      title={reason || (inGrace
+                        ? "You just booked — changes are free for the first 10 minutes."
+                        : "Change your booking (one change allowed; at least 24 hours before check-in).")}
+                      className={`px-4 py-2 rounded-xl text-sm ${
+                        blocked
+                          ? "bg-slate-100 text-slate-400 cursor-not-allowed"
+                          : inGrace
+                            ? "bg-amber-100 text-amber-800 hover:bg-amber-200 ring-1 ring-amber-200"
+                            : "bg-sky-100 text-sky-700 hover:bg-sky-200"
+                      }`}>
+                      <i className="fas fa-calendar-pen mr-1" />
+                      {inGrace && !blocked ? "Change Booking (free)" : "Change Booking"}
+                    </button>
+                    {blocked && (
+                      <p className="text-[11px] text-slate-500 max-w-xs text-right">
+                        <i className="fas fa-circle-info mr-1 text-slate-400" aria-hidden="true"></i>
+                        {reason}
+                      </p>
+                    )}
+                  </div>
+                );
+              })()}
               {(selected.status === "Completed" || selected.status === "Cancelled") && (
                 <button onClick={() => { setSelected(null); setRebooking(selected); }}
                   className="px-4 py-2 bg-emerald-100 text-emerald-700 rounded-xl text-sm hover:bg-emerald-200">
