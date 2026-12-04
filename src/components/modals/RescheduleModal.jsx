@@ -36,6 +36,18 @@ function minDateIso() {
   return d.toISOString().slice(0, 10);
 }
 
+// 10-minute post-payment grace window — mirror of the backend check in
+// Api\BookingController::reschedule. Inside this window the 24-hour
+// lead-time rule relaxes to "same day or later", so the date picker's
+// floor drops from tomorrow to today.
+const GRACE_WINDOW_MS = 10 * 60 * 1000;
+function isInGraceWindow(booking) {
+  if (!booking?.paidAt) return false;
+  const paidAtMs = new Date(booking.paidAt).getTime();
+  if (Number.isNaN(paidAtMs)) return false;
+  return Date.now() < paidAtMs + GRACE_WINDOW_MS;
+}
+
 // ISO (YYYY-MM-DD) local-date arithmetic. Mirrors BookingModal.
 function addDaysIso(iso, n) {
   if (!iso) return "";
@@ -108,6 +120,12 @@ export default function RescheduleModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError]           = useState("");
 
+  // Grace-window flag is sampled on open (the modal typically closes on
+  // success/cancel well within 10 min, so sampling once is fine); it
+  // decides whether the date picker's floor starts at today vs tomorrow.
+  const inGrace = !staffMode && isInGraceWindow(booking);
+  const guestDateFloor = inGrace ? todayIso() : minDateIso();
+
   // Initialise target to the booking's own room + slot + tomorrow when
   // the modal opens, so the preview is meaningful from the first render.
   // Nights carries over from the original booking so a paid 3-night
@@ -129,7 +147,7 @@ export default function RescheduleModal({
       setSlot(normalisedSlot);
       setNights(Math.max(1, currentNights));
     } else {
-      setDate(staffMode ? todayIso() : minDateIso());
+      setDate(staffMode ? todayIso() : guestDateFloor);
       setSlot(normalisedSlot);
       const is24 = normalisedSlot === "24hr" || normalisedSlot === "24hr-pm";
       setNights(is24 ? Math.max(1, currentNights) : 1);
@@ -502,10 +520,14 @@ export default function RescheduleModal({
                 : mode === "schedule"
                   ? (staffMode
                       ? "Move this booking to a different date, slot, or length of stay. Room stays the same. Upgrades create a balance the guest settles at check-in."
-                      : "Move your stay to a different date or slot. Room stays the same. Available up to 24 hours before check-in · One change allowed per booking.")
+                      : inGrace
+                        ? "Move your stay to a different date or slot. Room stays the same."
+                        : "Move your stay to a different date or slot. Room stays the same. Available up to 24 hours before check-in · One change allowed per booking.")
                   : (staffMode
                       ? "Move this booking to a different date, slot, or room. Upgrades create a balance the guest settles at check-in."
-                      : "Move your stay to a different date, slot, or room. Available up to 24 hours before check-in · One change allowed per booking.")}
+                      : inGrace
+                        ? "Move your stay to a different date, slot, or room."
+                        : "Move your stay to a different date, slot, or room. Available up to 24 hours before check-in · One change allowed per booking.")}
             </p>
           </div>
           <button type="button" onClick={onClose} aria-label="Close"
@@ -525,6 +547,21 @@ export default function RescheduleModal({
           </p>
         </div>
 
+        {/* Grace-window banner — surfaces the relaxed rules so the
+            guest knows this change won't count against the one-per-
+            booking cap and that same-day slots are reachable. */}
+        {inGrace && (
+          <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 mb-4 text-xs text-amber-900">
+            <p className="font-semibold">
+              <i className="fas fa-clock mr-1" aria-hidden="true"></i>
+              Fresh booking — unlimited changes for the first 10 minutes.
+            </p>
+            <p className="mt-0.5 text-amber-800">
+              This fix won't count against your one allowed change, and same-day slots are open. The usual 24-hour rule returns once the window closes.
+            </p>
+          </div>
+        )}
+
         {/* Target picker — hidden in 'room' mode (staff is only
             changing rooms; the schedule is locked). */}
         {mode !== "room" && (
@@ -533,7 +570,7 @@ export default function RescheduleModal({
             <span className="text-xs font-semibold text-slate-700">New date</span>
             <input type="date"
               value={date}
-              min={staffMode ? todayIso() : minDateIso()}
+              min={staffMode ? todayIso() : guestDateFloor}
               onChange={e => setDate(e.target.value)}
               className="mt-1 w-full border border-slate-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500" />
           </label>

@@ -13,6 +13,21 @@ import Toast, { useToast } from "../../components/ui/Toast";
 import { Helmet } from "react-helmet-async";
 import { fmtDateTime } from "../../lib/format";
 
+// 10-minute post-payment grace window. The guest can make unlimited
+// corrections during this window without burning their one allowed
+// change and without the 24-hour prep-time rule. Mirrors the
+// $inGraceWindow calculation in Api\BookingController::reschedule.
+const GRACE_WINDOW_MS = 10 * 60 * 1000;
+function graceMsLeft(b) {
+  if (!b?.paidAt) return 0;
+  const paidAtMs = new Date(b.paidAt).getTime();
+  if (Number.isNaN(paidAtMs)) return 0;
+  return Math.max(0, paidAtMs + GRACE_WINDOW_MS - Date.now());
+}
+function isInGraceWindow(b) {
+  return graceMsLeft(b) > 0;
+}
+
 // UI gate for the Change button. Mirrors the backend policy in
 // Api\BookingController::reschedule so a visible button always has
 // a chance of succeeding. Must be visible → backend validates →
@@ -20,19 +35,32 @@ import { fmtDateTime } from "../../lib/format";
 function canReschedule(b) {
   if (!b || b.status !== "Confirmed") return false;
   if (Number(b.paidAmount ?? 0) <= 0) return false;
-  if (Number(b.rescheduleCount ?? 0) >= 1) return false;
-  // Walk-in counter bookings paid in cash / GCash aren't eligible for
-  // self-serve reschedule from the website — staff handles those at the
-  // counter per policy (CLAUDE.md). These bookings can appear in a
-  // guest's MyBookings when the walk-in was account-linked by
-  // email/phone at creation; without this gate the "Change Booking"
-  // button showed on their rows and the backend let them through.
-  // Only 'Online' (or a null legacy value) qualifies.
-  const method = (b.paymentMethod || '').toLowerCase();
-  if (method === 'cash' || method === 'gcash') return false;
+  const inGrace = isInGraceWindow(b);
+  // 1-per-booking cap is relaxed inside the grace window so a guest
+  // who already made one correction can still fix a second oversight
+  // if they're quick about it.
+  if (!inGrace && Number(b.rescheduleCount ?? 0) >= 1) return false;
+  // Walk-in counter bookings aren't eligible for self-serve reschedule
+  // from the website — staff handles those at the counter per policy
+  // (CLAUDE.md). These bookings can appear in a guest's MyBookings when
+  // the walk-in was account-linked by email/phone at creation; without
+  // this gate the "Change Booking" button showed on their rows and the
+  // backend let them through.
+  //
+  // We rely on the backend-computed `paidOnline` flag (true when the
+  // booking has a Xendit invoice id or a legacy 'Online' payment_method
+  // string). Don't infer from `paymentMethod` alone — after Xendit
+  // confirms, the backend overwrites 'Online' with the channel label
+  // ('GCash' / 'Maya' / 'Card'), so a plain string check would wrongly
+  // block the very online-paid guests we want to allow.
+  if (b.paidOnline === false) return false;
   if (!b.checkIn) return false;
   const ci = new Date(String(b.checkIn).replace(" ", "T"));
   if (Number.isNaN(ci.getTime())) return false;
+  // 24-hour lead time is relaxed inside the grace window; the row can
+  // still re-rescheduled even when check-in is less than 24h away, as
+  // long as the new slot itself is in the future (backend enforces).
+  if (inGrace) return ci > new Date();
   const cutoff = new Date();
   cutoff.setHours(cutoff.getHours() + 24);
   return ci > cutoff;
@@ -945,11 +973,22 @@ export default function MyBookings() {
                           paid online, >24h lead time, 1 change max. Backend
                           enforces all of these; button visibility mirrors
                           so staff don't field "the button did nothing"
-                          tickets. */}
+                          tickets. Inside the 10-min post-payment grace
+                          window the button is highlighted amber and
+                          the 1-change cap + 24h lead-time rule are
+                          relaxed — see isInGraceWindow() above. */}
                       {canReschedule(b) && (
                         <button onClick={() => setRescheduling(b)}
-                          className="inline-flex items-center gap-1 text-[11px] bg-sky-100 text-sky-700 px-2 py-1 rounded-lg hover:bg-sky-200 whitespace-nowrap">
-                          <i className="fas fa-calendar-pen text-[10px]" />Change
+                          title={isInGraceWindow(b)
+                            ? "You just booked — changes are free for the first 10 minutes."
+                            : "Change your booking (one change allowed; at least 24 hours before check-in)."}
+                          className={`inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded-lg whitespace-nowrap ${
+                            isInGraceWindow(b)
+                              ? "bg-amber-100 text-amber-800 hover:bg-amber-200 ring-1 ring-amber-200"
+                              : "bg-sky-100 text-sky-700 hover:bg-sky-200"
+                          }`}>
+                          <i className="fas fa-calendar-pen text-[10px]" />
+                          {isInGraceWindow(b) ? "Change (free)" : "Change"}
                         </button>
                       )}
                       {b.status === "Completed" && !b.hasReview && (
@@ -1137,8 +1176,17 @@ export default function MyBookings() {
                     <button onClick={() => setCancelling(b)} className="text-xs bg-rose-100 text-rose-700 px-2 py-1 rounded-lg">Cancel</button>
                   )}
                   {canReschedule(b) && (
-                    <button onClick={() => setRescheduling(b)} className="text-xs bg-sky-100 text-sky-700 px-2 py-1 rounded-lg">
-                      <i className="fas fa-calendar-pen mr-1" />Change
+                    <button onClick={() => setRescheduling(b)}
+                      title={isInGraceWindow(b)
+                        ? "You just booked — changes are free for the first 10 minutes."
+                        : "Change your booking (one change allowed; at least 24 hours before check-in)."}
+                      className={`text-xs px-2 py-1 rounded-lg ${
+                        isInGraceWindow(b)
+                          ? "bg-amber-100 text-amber-800 ring-1 ring-amber-200"
+                          : "bg-sky-100 text-sky-700"
+                      }`}>
+                      <i className="fas fa-calendar-pen mr-1" />
+                      {isInGraceWindow(b) ? "Change (free)" : "Change"}
                     </button>
                   )}
                   {b.status === "Completed" && !b.hasReview && (
@@ -1515,8 +1563,16 @@ export default function MyBookings() {
               )}
               {canReschedule(selected) && (
                 <button onClick={() => { setSelected(null); setRescheduling(selected); }}
-                  className="px-4 py-2 bg-sky-100 text-sky-700 rounded-xl text-sm hover:bg-sky-200">
-                  <i className="fas fa-calendar-pen mr-1" />Change Booking
+                  title={isInGraceWindow(selected)
+                    ? "You just booked — changes are free for the first 10 minutes."
+                    : "Change your booking (one change allowed; at least 24 hours before check-in)."}
+                  className={`px-4 py-2 rounded-xl text-sm ${
+                    isInGraceWindow(selected)
+                      ? "bg-amber-100 text-amber-800 hover:bg-amber-200 ring-1 ring-amber-200"
+                      : "bg-sky-100 text-sky-700 hover:bg-sky-200"
+                  }`}>
+                  <i className="fas fa-calendar-pen mr-1" />
+                  {isInGraceWindow(selected) ? "Change Booking (free)" : "Change Booking"}
                 </button>
               )}
               {(selected.status === "Completed" || selected.status === "Cancelled") && (
