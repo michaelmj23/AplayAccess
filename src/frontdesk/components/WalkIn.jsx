@@ -393,21 +393,34 @@ export default function WalkIn({ embedded = false }) {
   const [unitAvailByRoom, setUnitAvailByRoom] = useState({});
 
 
-  // Time-slot guard: disable booking types whose window already passed today
+  // Time-slot guards — same rationale as BookingModal.jsx / per-slot
+  // cutoffs in Api\BookingController::sameDayCutoffMessage. Walk-ins
+  // front-end mirrors the guest UX for consistency; the backend
+  // WalkInController is NOT gated on these cutoffs so staff keeps
+  // the override when the counter decision warrants it.
+  //   Day (7 AM – 5 PM):     cutoff 2 PM — guest still gets 3+ hours of use
+  //   Night (6 PM – 6 AM):   cutoff 6 PM — closes at slot start
+  //   24hr (7 AM → 6 AM):    cutoff 4 PM — booking at 5 PM leaves ~13 hours
+  //   24hr-pm (6 PM → 6 PM): cutoff 6 PM — same slot-start rule as Night
   const isToday          = form.date === today;
   const currentHour      = new Date().getHours();
-  const dayPassed        = isToday && currentHour >= 17;   // Day (7AM–5PM) window closed
-  // 24hr covers 7 AM today → 6 AM tomorrow. Locked from 4 PM onward so
-  // a walk-in doesn't book a "24-hour" slot with only ~14 hours left.
+  const dayPassed        = isToday && currentHour >= 14;
+  const nightPassed      = isToday && currentHour >= 18;
   const twentyFourPassed = isToday && currentHour >= 16;
 
-  // Auto-switch away from Day or 24hr if its window passed
+  // Auto-switch cascade when the current pick's cutoff passes.
   useEffect(() => {
-    if (dayPassed && form.bookingType === 'day') setField('bookingType', 'night');
+    if (dayPassed && form.bookingType === 'day') setField('bookingType', nightPassed ? '24hr' : 'night');
   }, [dayPassed]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (twentyFourPassed && form.bookingType === '24hr') setField('bookingType', 'night');
+    if (nightPassed && form.bookingType === 'night') setField('bookingType', twentyFourPassed ? 'day' : '24hr');
+  }, [nightPassed]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (twentyFourPassed && form.bookingType === '24hr') setField('bookingType', nightPassed ? 'day' : 'night');
   }, [twentyFourPassed]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (nightPassed && form.bookingType === '24hr-pm') setField('bookingType', twentyFourPassed ? 'day' : 'night');
+  }, [nightPassed]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function setField(key, val) { setForm(f => ({ ...f, [key]: val })); }
 
@@ -1521,9 +1534,9 @@ export default function WalkIn({ embedded = false }) {
                     <div className="flex gap-2" role="group" aria-labelledby="walkin-booking-type-label">
                       {[
                         { type: 'day',     icon: 'fa-sun',   label: 'Day',       disabled: !form.date || dayPassed || !typeAllowed('day') },
-                        { type: 'night',   icon: 'fa-moon',  label: 'Night',     disabled: !form.date || !typeAllowed('night') },
+                        { type: 'night',   icon: 'fa-moon',  label: 'Night',     disabled: !form.date || nightPassed || !typeAllowed('night') },
                         { type: '24hr',    icon: 'fa-clock', label: '24 Hrs AM', disabled: !form.date || twentyFourPassed || !typeAllowed('24hr') },
-                        { type: '24hr-pm', icon: 'fa-clock', label: '24 Hrs PM', disabled: !form.date || !typeAllowed('24hr-pm') },
+                        { type: '24hr-pm', icon: 'fa-clock', label: '24 Hrs PM', disabled: !form.date || nightPassed || !typeAllowed('24hr-pm') },
                       ].map(opt => {
                         // Compare directly — is24hr covers both 24hr and 24hr-pm, so
                         // using it to light up the AM tab would also light up when
