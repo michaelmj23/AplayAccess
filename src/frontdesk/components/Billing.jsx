@@ -1715,12 +1715,33 @@ export default function Billing({ embedded = false }) {
                                     </div>
                                     <p className="text-[11px] text-slate-500">{fmtDateTime(sibling.checkIn)} → {fmtDateTime(sibling.checkOut)}</p>
                                   </div>
+                                  {/* Lead-with-balance: when the sibling owes
+                                      money, the Due amount is what staff
+                                      actually collects at the counter, so
+                                      it gets the dominant typography. Grand
+                                      drops to a muted "of ₱X grand" context
+                                      line below. Fully-paid rows show "Paid"
+                                      with grand as a receipt total underneath.
+                                      Previous layout led with the big ₱1,980
+                                      grand and buried the ₱80 due beneath,
+                                      which at a glance read as "take almost
+                                      two thousand" and risked counter
+                                      miscounts. */}
                                   <div className="text-right shrink-0">
-                                    <p className="text-[10px] uppercase tracking-wide text-slate-400">Grand</p>
-                                    <p className="text-sm font-medium text-slate-700 tabular-nums">{fmtMoney(sGrand)}</p>
-                                    <p className={`text-[11px] tabular-nums ${sOut > 0 ? 'text-sky-700 font-semibold' : 'text-emerald-600'}`}>
-                                      {sOut > 0 ? `${fmtMoney(sOut)} due` : '✓ Paid'}
-                                    </p>
+                                    {sOut > 0 ? (
+                                      <>
+                                        <p className="text-[10px] uppercase tracking-wide text-sky-700 font-semibold">Due</p>
+                                        <p className="text-base font-bold text-sky-700 tabular-nums leading-tight">{fmtMoney(sOut)}</p>
+                                        <p className="text-[10px] text-slate-500 tabular-nums">of {fmtMoney(sGrand)} grand</p>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <p className="text-sm font-semibold text-emerald-600 leading-tight">
+                                          <i className="fas fa-check mr-0.5 text-[10px]" aria-hidden="true"></i>Paid
+                                        </p>
+                                        <p className="text-[10px] text-slate-500 tabular-nums">{fmtMoney(sGrand)} grand</p>
+                                      </>
+                                    )}
                                   </div>
                                   {/* Per-sibling Collect — fires collectPayment for just
                                       this room instead of the whole reservation. Hidden
@@ -1916,12 +1937,33 @@ export default function Billing({ embedded = false }) {
                                     </div>
                                     <p className="text-[11px] text-slate-500">{fmtDateTime(sibling.checkIn)} → {fmtDateTime(sibling.checkOut)}</p>
                                   </div>
+                                  {/* Lead-with-balance: when the sibling owes
+                                      money, the Due amount is what staff
+                                      actually collects at the counter, so
+                                      it gets the dominant typography. Grand
+                                      drops to a muted "of ₱X grand" context
+                                      line below. Fully-paid rows show "Paid"
+                                      with grand as a receipt total underneath.
+                                      Previous layout led with the big ₱1,980
+                                      grand and buried the ₱80 due beneath,
+                                      which at a glance read as "take almost
+                                      two thousand" and risked counter
+                                      miscounts. */}
                                   <div className="text-right shrink-0">
-                                    <p className="text-[10px] uppercase tracking-wide text-slate-400">Grand</p>
-                                    <p className="text-sm font-medium text-slate-700 tabular-nums">{fmtMoney(sGrand)}</p>
-                                    <p className={`text-[11px] tabular-nums ${sOut > 0 ? 'text-sky-700 font-semibold' : 'text-emerald-600'}`}>
-                                      {sOut > 0 ? `${fmtMoney(sOut)} due` : '✓ Paid'}
-                                    </p>
+                                    {sOut > 0 ? (
+                                      <>
+                                        <p className="text-[10px] uppercase tracking-wide text-sky-700 font-semibold">Due</p>
+                                        <p className="text-base font-bold text-sky-700 tabular-nums leading-tight">{fmtMoney(sOut)}</p>
+                                        <p className="text-[10px] text-slate-500 tabular-nums">of {fmtMoney(sGrand)} grand</p>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <p className="text-sm font-semibold text-emerald-600 leading-tight">
+                                          <i className="fas fa-check mr-0.5 text-[10px]" aria-hidden="true"></i>Paid
+                                        </p>
+                                        <p className="text-[10px] text-slate-500 tabular-nums">{fmtMoney(sGrand)} grand</p>
+                                      </>
+                                    )}
                                   </div>
                                   {sOut > 0 && (
                                     <button
