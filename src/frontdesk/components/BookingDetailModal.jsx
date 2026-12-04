@@ -1385,21 +1385,26 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
               <p className="font-medium">{guestName}</p>
               {wi && <span className="text-xs text-sky-600 bg-sky-50 px-1 rounded">Walk-in</span>}
               {(() => {
-                // Per-room representative (walk-in multi-room only).
-                // guest_name on the booking is overloaded: for the top-
-                // level walk-in person we stay silent (that's just the
-                // booker), but when the rep differs from the booker
-                // parsed out of special_requests we surface it here so
-                // staff knows who to look for in this room.
+                // Per-room representative for multi-room walk-ins.
+                // Always render the chip on sibling bookings so staff
+                // sees who the counter recorded as the contact for
+                // THIS room (vs the group booker). When staff skipped
+                // the rep field at create time the backend backfills
+                // guest_name to the top-level walk-in person, so the
+                // chip reads the same name with a "(same as booker)"
+                // tag to make the fallback transparent.
+                const isGroup = Number(booking.groupSize ?? 1) > 1;
+                if (!isGroup) return null;
                 const rep = (booking.representativeName || '').trim();
                 if (!rep) return null;
                 const bookerName = wi ? (wi.name || '').trim() : '';
-                if (!bookerName || rep.toLowerCase() === bookerName.toLowerCase()) return null;
+                const sameAsBooker = bookerName && rep.toLowerCase() === bookerName.toLowerCase();
                 const repPhone = (booking.representativePhone || '').trim();
                 return (
                   <p className="text-[11px] mt-1 inline-flex items-center gap-1 text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-full px-1.5 py-0.5">
                     <i className="fas fa-user-tag text-[10px]" aria-hidden="true"></i>
-                    Rep: {rep}{repPhone ? ` · ${repPhone}` : ''}
+                    Room rep: {rep}{repPhone ? ` · ${repPhone}` : ''}
+                    {sameAsBooker && <span className="ml-1 text-indigo-500 font-normal">(same as booker)</span>}
                   </p>
                 );
               })()}
