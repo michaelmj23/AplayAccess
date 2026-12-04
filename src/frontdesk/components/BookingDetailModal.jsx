@@ -463,6 +463,15 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
       // recomputation (otherwise the billing breakdown stays stale).
       applyUpdate(res.data ?? { guests: res.guests });
       setGuestEdit(false);
+      // Multi-room edit: when the sibling we just changed wasn't the
+      // entrance-fee lead, the backend also rewrote the LEAD row's
+      // entrance_fee (and fully_paid) to reflect the new group sum.
+      // Our in-memory state only knows about this one sibling, so ask
+      // the parent to refetch bookings — the lead's Paid / Due pill is
+      // otherwise stale and the guest looks fully paid when they owe.
+      if (res.leadBooking) {
+        onReload?.();
+      }
       // Backend only persists entrance_fee after check-in. For Pending /
       // Confirmed rows it returns 0 in res.data.entranceFee, which `??`
       // treats as a real value and bypasses the client-side fallback —
