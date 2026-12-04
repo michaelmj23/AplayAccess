@@ -177,16 +177,30 @@ export default function WalkIn({ embedded = false }) {
         const isDeletedRow = (g) => (g.name || '').trim().toLowerCase() === 'deleted user'
           || /^deleted_\d+@removed\.local$/i.test(g.email || '');
         const deletedUserIds = new Set();
-        const map = new Map();
+        // Per-source keyed maps so account rows and walk-in rows can't
+        // collide with each other OR within themselves on shared phone
+        // digits. Accounts are keyed by user.id (always unique); walk-
+        // ins are keyed by a compound phone+email tuple so two walk-in
+        // rows with the same contact dedupe but two DIFFERENT people
+        // sharing a phone number (typo / shared landline / placeholder
+        // "123123123") both survive. The earlier single-Map approach
+        // silently dropped the older-created guest when phone digits
+        // matched, which is how "test user 2" disappeared behind
+        // "test2" on the search list.
+        const accountMap = new Map();
+        const walkinMap  = new Map();
         if (gRes.status === 'fulfilled') {
           for (const g of gRes.value?.data?.data ?? []) {
             if (isDeletedRow(g)) {
               if (g.id != null) deletedUserIds.add(Number(g.id));
               continue;
             }
-            const key = phoneKey(g.phone) || `email:${(g.email || '').toLowerCase()}`;
-            if (!key || key === 'email:') continue;
-            map.set(key, {
+            // Account rows ALWAYS have a user id — the dedup key is
+            // the id, so no collisions possible. We DON'T require a
+            // phone or email to include the row: an account with just
+            // a name is still searchable by name.
+            if (g.id == null) continue;
+            accountMap.set(Number(g.id), {
               name:      g.name || '',
               email:     g.email || '',
               phone:     g.phone && g.phone !== '—' ? g.phone : '',
@@ -205,18 +219,25 @@ export default function WalkIn({ embedded = false }) {
             if (!wi) continue;
             // Skip post-scrub rows whose parsed name is the placeholder.
             if ((wi.name || '').trim().toLowerCase() === 'deleted user') continue;
-            const key = phoneKey(wi.phone) || `email:${(wi.email || '').toLowerCase()}`;
-            if (!key || key === 'email:') continue;
-            const existing = map.get(key);
+            // Compound key: phone-digits + ':' + lowercased email.
+            // Two walk-ins with the same contact tuple dedupe (visit
+            // counter bumps). Two different people sharing just a
+            // phone (or just an email) end up with different compound
+            // keys and both survive.
+            const phoneBits = phoneKey(wi.phone);
+            const emailBits = (wi.email || '').toLowerCase();
+            if (!phoneBits && !emailBits && !(wi.name || '').trim()) continue;
+            const key = `${phoneBits}|${emailBits}|${(wi.name || '').trim().toLowerCase()}`;
+            const existing = walkinMap.get(key);
             const lastVisit = b.checkIn || b.createdAt || '';
             if (existing) {
               if (lastVisit > (existing.lastVisit || '')) existing.lastVisit = lastVisit;
-              if (existing.source === 'walkin') existing.visits += 1;
+              existing.visits += 1;
             } else {
-              map.set(key, {
-                name:      wi.name,
-                email:     wi.email,
-                phone:     wi.phone,
+              walkinMap.set(key, {
+                name:      wi.name || '',
+                email:     wi.email || '',
+                phone:     wi.phone || '',
                 visits:    1,
                 lastVisit,
                 source:    'walkin',
@@ -224,7 +245,7 @@ export default function WalkIn({ embedded = false }) {
             }
           }
         }
-        const list = [...map.values()].sort(
+        const list = [...accountMap.values(), ...walkinMap.values()].sort(
           (a, b) => String(b.lastVisit).localeCompare(String(a.lastVisit))
         );
         setKnownGuests(list);
@@ -233,14 +254,26 @@ export default function WalkIn({ embedded = false }) {
   }, []);
 
   const guestMatches = useMemo(() => {
-    const q = guestSearch.trim().toLowerCase();
+    // Normalize for accent-insensitive search — "José" matches "jose",
+    // "Niño" matches "nino", etc. Combined with toLowerCase this gives
+    // substring matches that work for Filipino / Spanish / Vietnamese
+    // names that sometimes carry diacritics.
+    const normalize = (s) => String(s ?? '')
+      .normalize('NFD')
+      .replace(/[̀-ͯ]/g, '')
+      .toLowerCase();
+    const q = normalize(guestSearch.trim());
     if (q.length < 2) return [];
     const qDigits = q.replace(/\D/g, '');
-    const matches = knownGuests.filter(g =>
-      g.name.toLowerCase().includes(q) ||
-      (qDigits && phoneKey(g.phone).includes(qDigits)) ||
-      (g.email && g.email.toLowerCase().includes(q))
-    );
+    const matches = knownGuests.filter(g => {
+      if (normalize(g.name).includes(q)) return true;
+      // Phone match only when the query carries at least 3 digits —
+      // avoids noisy "match any guest whose phone contains 2" when the
+      // user typed "test2" and q became qDigits="2".
+      if (qDigits.length >= 3 && phoneKey(g.phone).includes(qDigits)) return true;
+      if (g.email && normalize(g.email).includes(q)) return true;
+      return false;
+    });
     return matches.slice(0, 8);
   }, [knownGuests, guestSearch]);
 
