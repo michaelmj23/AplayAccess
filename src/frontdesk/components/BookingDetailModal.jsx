@@ -3018,6 +3018,29 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
               {Number(booking.groupSize ?? 1) > 1 && Array.isArray(booking.groupSiblings) && (() => {
                 const hasCheckIn   = booking.groupSiblings.some(s => s.status === 'Confirmed' || s.status === 'No-Show');
                 const hasCheckOut  = booking.groupSiblings.some(s => s.status === 'Checked In');
+                // "Extend all" shows only when at least one sibling is
+                // Checked In. But it's also DISABLED when siblings have
+                // diverged chain tips (e.g. Room A was already extended
+                // to Night while Room B is still on Day) — clicking in
+                // that state always aborts with "slot mismatch" because
+                // no single next-type is valid for every sibling. We
+                // mirror the backend's VALID_NEXT table here to compute
+                // the intersection and surface the reason as a tooltip.
+                const VALID_NEXT = {
+                  day:       ['night', '24hr-pm'],
+                  night:     ['day', '24hr'],
+                  '24hr':    ['day', '24hr'],
+                  '24hr-pm': ['night', '24hr-pm'],
+                };
+                const checkedInSibs = booking.groupSiblings.filter(s => s.status === 'Checked In');
+                const sharedValidNext = checkedInSibs.length === 0
+                  ? []
+                  : checkedInSibs.reduce((acc, s, idx) => {
+                      const tip  = s.chainTipType || s.bookingType || 'day';
+                      const next = VALID_NEXT[tip] || [];
+                      return idx === 0 ? next.slice() : acc.filter(t => next.includes(t));
+                    }, []);
+                const extendAllBlocked = checkedInSibs.length > 1 && sharedValidNext.length === 0;
                 const hasExtend    = hasCheckOut;
                 const hasMarkNS    = booking.groupSiblings.some(s =>
                   s.status === 'Confirmed' && (s.bookingType === 'day' || s.bookingType === 'night')
@@ -3103,8 +3126,12 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
                         </button>
                       )}
                       {hasExtend && (
-                        <button type="button" onClick={() => openExtendPicker('group')} disabled={extendSubmitting}
-                          className="inline-flex items-center justify-center min-h-11 px-4 py-2 bg-white border border-violet-400 text-violet-700 rounded text-sm font-medium hover:bg-violet-50 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:ring-offset-2">
+                        <button type="button" onClick={() => openExtendPicker('group')}
+                          disabled={extendSubmitting || extendAllBlocked}
+                          title={extendAllBlocked
+                            ? "Rooms in this group are on different slot chains (one was already extended individually). No single next slot fits all of them — extend each room separately."
+                            : undefined}
+                          className="inline-flex items-center justify-center min-h-11 px-4 py-2 bg-white border border-violet-400 text-violet-700 rounded text-sm font-medium hover:bg-violet-50 disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:ring-offset-2">
                           <i className="fas fa-clock-rotate-left mr-1" aria-hidden="true"></i>Extend all
                         </button>
                       )}
