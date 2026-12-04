@@ -1179,6 +1179,14 @@ export default function Bookings({ embedded = false }) {
                       {isExpanded && b.groupRows.map(sib => {
                         const sibLabel = sib.guest || 'Guest';
                         const sibOverdue = isOverdueCheckout(sib);
+                        // Per-room representative — shown under the booker's
+                        // name when staff recorded a distinct rep for this
+                        // sibling at walk-in time. Hidden when rep ==
+                        // booker (the backend backfills guest_name to the
+                        // top-level walk-in person on rows with no rep set,
+                        // so a simple equality check is the right gate).
+                        const sibRep = (sib.representativeName || '').trim();
+                        const showRep = sibRep && sibRep.toLowerCase() !== sibLabel.trim().toLowerCase();
                         return (
                           <tr key={`sib-${sib.bookingId}`}
                               className="cursor-pointer bg-slate-50/70 hover:bg-slate-100 border-l-4 border-sky-100"
@@ -1188,6 +1196,12 @@ export default function Bookings({ embedded = false }) {
                             </td>
                             <td className="px-4 py-2 text-xs text-slate-600">
                               <span>{sibLabel}</span>
+                              {showRep && (
+                                <div className="mt-0.5 inline-flex items-center gap-1 text-[10px] text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-full px-1.5 py-0.5">
+                                  <i className="fas fa-user-tag text-[9px]" aria-hidden="true"></i>
+                                  Rep: {sibRep}
+                                </div>
+                              )}
                             </td>
                             <td className="px-4 py-2 text-xs text-slate-700 whitespace-nowrap">{sib.roomType}</td>
                             <td className="px-4 py-2 text-xs text-slate-600 whitespace-nowrap">
