@@ -606,7 +606,10 @@ export default function RescheduleModal({
             same-day slots are reachable (subject to a 2-hour head
             room so staff can re-prep the room). */}
         {inGrace && (() => {
-          const used = Number(booking?.rescheduleCount ?? 0);
+          // reservationRescheduleCount shares the grace budget across
+          // multi-room siblings. For single-room bookings it equals
+          // rescheduleCount, so the fallback keeps legacy payloads working.
+          const used = Number(booking?.reservationRescheduleCount ?? booking?.rescheduleCount ?? 0);
           const left = Math.max(0, 3 - used);
           return (
             <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 mb-4 text-xs text-amber-900">

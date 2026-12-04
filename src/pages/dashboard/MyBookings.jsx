@@ -59,12 +59,22 @@ function rescheduleBlockedReason(b) {
     return "This booking was paid at the counter — please contact the resort to change it.";
   }
   const inGrace = isInGraceWindow(b);
-  const count = Number(b.rescheduleCount ?? 0);
+  // Prefer the reservation-level sum so multi-room sibling rows share
+  // one budget (3 changes total across the group inside grace, 1
+  // outside). Fallback to per-booking count for legacy payloads that
+  // don't carry reservationRescheduleCount yet.
+  const count = Number(b.reservationRescheduleCount ?? b.rescheduleCount ?? 0);
   const ceiling = inGrace ? 3 : 1;
+  const isGroup = Number(b.reservationRescheduleCount ?? 0) > Number(b.rescheduleCount ?? 0)
+    || (Array.isArray(b.groupSiblings) && b.groupSiblings.length > 0);
   if (count >= ceiling) {
     return inGrace
-      ? "You've used all 3 quick changes in the grace window. Contact the resort for further changes."
-      : "You've already changed this booking once. Contact the resort for further changes.";
+      ? (isGroup
+          ? "This group booking has used all 3 quick changes in the grace window. Contact the resort for further changes."
+          : "You've used all 3 quick changes in the grace window. Contact the resort for further changes.")
+      : (isGroup
+          ? "This group booking has already been changed once. Contact the resort for further changes."
+          : "You've already changed this booking once. Contact the resort for further changes.");
   }
   if (!b.checkIn) return "Check-in date missing — please contact the resort.";
   const ci = new Date(String(b.checkIn).replace(" ", "T"));
