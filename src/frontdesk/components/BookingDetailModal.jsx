@@ -2125,8 +2125,12 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
 
           {/* Guest count editor — entrance fee moved to the money block
               above so staff see the full grand total in one glance
-              instead of two stacked amber cards. */}
-          {['Confirmed', 'Checked In'].includes(booking.status) && (
+              instead of two stacked amber cards. Hidden on the
+              aggregated group modal (isGroup): the pax count there is
+              joined/misleading, and per-sibling guest edits happen in
+              each sibling's own modal where the entrance recalc is
+              row-scoped. */}
+          {['Confirmed', 'Checked In'].includes(booking.status) && !booking.isGroup && (
                   <div className="mb-4 bg-amber-50 border border-amber-200 rounded-lg px-4 py-3 flex items-center justify-between">
                     <div className="flex items-center gap-2">
                       <i className="fas fa-users text-amber-600"></i>
@@ -3299,14 +3303,14 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
                   (Frontend-only guard: the transferRoom backend still
                   accepts overdue bookings so an override via API is
                   possible if ever needed.) */}
-              {booking.status === 'Checked In' && !transferOpen && !isOverdueCheckout(booking) && (
+              {booking.status === 'Checked In' && !transferOpen && !isOverdueCheckout(booking) && !booking.isGroup && (
                 <button type="button" onClick={openTransfer}
                   disabled={actionLoading}
                   className="inline-flex items-center justify-center min-h-11 px-4 py-2 bg-violet-600 text-white rounded text-sm font-medium hover:bg-violet-700 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:ring-offset-2">
                   <i className="fas fa-exchange-alt mr-1" aria-hidden="true"></i>Transfer
                 </button>
               )}
-              {booking.status === 'Checked In' && (
+              {booking.status === 'Checked In' && !booking.isGroup && (
                 <button type="button" onClick={() => setPendingAction({ type: 'checkout' })}
                   disabled={actionLoading}
                   className="inline-flex items-center justify-center min-h-11 px-4 py-2 bg-emerald-600 text-white rounded text-sm font-medium hover:bg-emerald-700 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2">
