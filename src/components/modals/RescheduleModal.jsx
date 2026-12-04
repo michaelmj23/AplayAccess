@@ -619,7 +619,7 @@ export default function RescheduleModal({
                 Fresh booking — {left === 1 ? 'one quick change left' : `${left} quick changes left`} in the first 10 minutes.
               </p>
               <p className="mt-0.5 text-amber-800">
-                Same-day slots are open as long as the new check-in is at least 2 hours from now. The usual 24-hour rule returns once the window closes.
+                Same-day slots are open until each slot's cutoff — Day until 2 PM, 24-hour (AM) until 4 PM, Night and 24-hour (PM) until 6 PM. The usual 24-hour rule returns once the window closes.
               </p>
             </div>
           );

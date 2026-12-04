@@ -69,15 +69,10 @@ function rescheduleBlockedReason(b) {
   if (!b.checkIn) return "Check-in date missing — please contact the resort.";
   const ci = new Date(String(b.checkIn).replace(" ", "T"));
   if (Number.isNaN(ci.getTime())) return "Check-in date couldn't be read.";
-  // Lead-time floor: 2h inside grace, 24h outside. Same floor the
-  // backend enforces.
-  if (inGrace) {
-    const twoHoursFromNow = new Date();
-    twoHoursFromNow.setHours(twoHoursFromNow.getHours() + 2);
-    if (ci <= twoHoursFromNow) {
-      return "Check-in is less than 2 hours away — contact the resort for urgent changes.";
-    }
-  } else {
+  // Lead-time rule applies OUTSIDE the grace window only. Inside grace,
+  // the per-slot cutoff in the RescheduleModal is the authoritative
+  // same-day gate (matches the backend).
+  if (!inGrace) {
     const cutoff = new Date();
     cutoff.setHours(cutoff.getHours() + 24);
     if (ci <= cutoff) {
