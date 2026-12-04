@@ -592,13 +592,37 @@ export default function RescheduleModal({
 
         {/* Current booking strip */}
         <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 mb-4 text-xs">
-          <p className="text-slate-500 font-semibold uppercase tracking-wide text-[10px] mb-1">Current booking</p>
+          <p className="text-slate-500 font-semibold uppercase tracking-wide text-[10px] mb-1">
+            Current booking
+            {Number(booking?.groupSize ?? 1) > 1 && (() => {
+              // Resolve this row's index within its multi-room group.
+              // Sort siblings by bookingId so the "Room N of M" numbering
+              // is stable and matches MyBookings' group-list ordering.
+              const siblings = Array.isArray(booking?.groupSiblings) ? booking.groupSiblings : [];
+              const sorted = [...siblings].sort((a, b) => Number(a.bookingId ?? 0) - Number(b.bookingId ?? 0));
+              const idx = sorted.findIndex(s => Number(s.bookingId) === Number(booking?.bookingId));
+              const n = idx >= 0 ? idx + 1 : 1;
+              const m = Number(booking?.groupSize ?? siblings.length ?? 1);
+              return (
+                <span className="ml-2 inline-flex items-center gap-1 text-[10px] font-normal text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-full px-1.5 py-0.5 normal-case tracking-normal">
+                  <i className="fas fa-layer-group text-[9px]" aria-hidden="true"></i>
+                  Room {n} of {m}
+                </span>
+              );
+            })()}
+          </p>
           <p className="text-slate-900 font-medium">
             {currentRoomName} · {currentDate} · {currentSlot}
           </p>
           <p className="text-slate-600 mt-0.5">
             {staffMode ? "Guest paid" : "You paid"} <span className="font-semibold">{fmtMoney(paidAmount)}</span>.
           </p>
+          {Number(booking?.groupSize ?? 1) > 1 && !staffMode && (
+            <p className="text-indigo-700 mt-1 text-[11px]">
+              <i className="fas fa-circle-info mr-1 text-indigo-500" aria-hidden="true"></i>
+              Changes in this group share one budget — up to 3 quick changes in the first 10 minutes, 1 after that.
+            </p>
+          )}
         </div>
 
         {/* Grace-window banner — surfaces the relaxed rules so the

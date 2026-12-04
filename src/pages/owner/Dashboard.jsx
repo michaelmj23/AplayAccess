@@ -98,11 +98,13 @@ export default function OwnerDashboard() {
   }, [load]);
 
   // ── Derived analytics — all computed from bookings array for consistency ──
-  // Helper: money actually collected for a booking. paidAmount is the backend's
-  // single source of truth (maintained by payment webhook, collectPayment,
-  // walk-in creation, and guest-count updates), so every revenue figure on
-  // this dashboard falls out of it.
-  const bookingRevenue = (b) => Number(b.paidAmount ?? 0);
+  // Helper: money actually NET collected for a booking (paid minus refunds).
+  // paidAmount is a gross counter that only ever increments; refundAmount is
+  // the counter-ledger that tracks returns to the guest when damages are
+  // removed or stays are shortened. Every other revenue surface on the
+  // owner side (Reports, Transactions, Analytics, StatsController) nets
+  // refunds this exact same way, so this dashboard matches them.
+  const bookingRevenue = (b) => Math.max(0, Number(b.paidAmount ?? 0) - Number(b.refundAmount ?? 0));
   // Source is emitted by the backend ('online' | 'walk-in') — use it directly
   // instead of reverse-engineering from special_requests or reservation_fee,
   // which misclassifies zero-fee online bookings and imported rows.
