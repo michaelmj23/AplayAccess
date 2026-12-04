@@ -100,10 +100,19 @@ const EMPTY_FORM = {
   // room's unit_labels). null = backend auto-picks lowest free. Only
   // meaningful when the selected room's quantity > 1.
   assigned_unit: null,
+  // Per-unit roster for the primary room in multi-room mode. One
+  // entry per expanded unit (length tracks primaryQty). Each unit
+  // carries its own guest count + optional representative name +
+  // phone. Blank rep fields fall back to the top-level walk-in
+  // person on submit. Backend reads these as rooms.*.guests /
+  // rep_name / rep_phone and writes them onto each sibling booking.
+  primaryUnits: [{ guests: 1, repName: '', repPhone: '' }],
   // Additional rooms in the same reservation. Each entry can
   // carry its own qty for multi-unit rooms (cottages / pavilions
   // with quantity > 1). On submit each entry expands by its qty.
-  additionalRooms: [], // {tempId, roomId, qty?}
+  // Each room row carries a parallel units[] array matching qty
+  // for the per-unit guests + representative sub-form.
+  additionalRooms: [], // {tempId, roomId, qty?, assigned_unit?, units: [{guests, repName, repPhone}]}
 };
 
 // ─── component ────────────────────────────────────────────────────────────────
@@ -494,6 +503,47 @@ export default function WalkIn({ embedded = false }) {
     if (form.assigned_unit != null) setField('assigned_unit', null);
   }, [form.roomId]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Keep primaryUnits array length in sync with primaryQty. Growing
+  // appends fresh {guests:1, repName:'', repPhone:''} entries; shrinking
+  // trims from the tail so the staff's filled-in units 1 and 2 survive
+  // if they bump the count from 3 back to 2.
+  useEffect(() => {
+    const want = Math.max(1, Number(form.primaryQty) || 1);
+    const have = Array.isArray(form.primaryUnits) ? form.primaryUnits.length : 0;
+    if (want === have) return;
+    setForm(f => {
+      const cur = Array.isArray(f.primaryUnits) ? f.primaryUnits : [];
+      if (want > cur.length) {
+        const pad = Array.from({ length: want - cur.length }, () => ({ guests: 1, repName: '', repPhone: '' }));
+        return { ...f, primaryUnits: [...cur, ...pad] };
+      }
+      return { ...f, primaryUnits: cur.slice(0, want) };
+    });
+  }, [form.primaryQty]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Same resize dance per additional-room entry's units[] array.
+  // Fires whenever ANY additionalRoom's qty changes — the setter is
+  // a no-op when every row already has the right-sized units array.
+  useEffect(() => {
+    setForm(f => {
+      let changed = false;
+      const next = (f.additionalRooms || []).map(ar => {
+        const want = Math.max(1, Number(ar.qty ?? 1));
+        const cur  = Array.isArray(ar.units) ? ar.units : [];
+        if (want === cur.length) return ar;
+        changed = true;
+        if (want > cur.length) {
+          const pad = Array.from({ length: want - cur.length }, () => ({ guests: 1, repName: '', repPhone: '' }));
+          return { ...ar, units: [...cur, ...pad] };
+        }
+        return { ...ar, units: cur.slice(0, want) };
+      });
+      return changed ? { ...f, additionalRooms: next } : f;
+    });
+    // Watch qty across every additional room. Serializing to a string
+    // keeps the dep list stable without a deep-compare hook.
+  }, [(form.additionalRooms || []).map(ar => `${ar.tempId}:${ar.qty ?? 1}`).join('|')]);
+
   // Primary cleared while siblings are still staged → promote the
   // first sibling. Mirrors BookingModal's card-click behavior so a
   // staff member who picks the empty "Select room..." option in the
@@ -789,7 +839,39 @@ export default function WalkIn({ embedded = false }) {
   const promoDiscount   = promoResult?.discount_amount ?? 0;
   const previewTotal    = Math.max(previewSubtotal - promoDiscount, 0);
   const entranceFeeRate = entranceRates[form.bookingType] ?? 50;
-  const entranceFeeTotal = Number(form.guests || 1) * entranceFeeRate;
+  // Entrance fee math: single-room walk-ins use the top-level `guests`
+  // × the booking type's rate (legacy formula). Multi-room / multi-unit
+  // walk-ins sum each unit's own guests × its row's rate — matches the
+  // backend's per-row formula so the summary total never surprises
+  // staff at submit time. Falls back to the legacy formula if per-unit
+  // state isn't populated yet (e.g. first render before the resize
+  // effect runs).
+  const isMultiRoomPreview = form.multiRoomMode || Number(form.primaryQty || 1) > 1 || form.additionalRooms.length > 0;
+  const perUnitEntranceSum = (() => {
+    if (!isMultiRoomPreview) return null;
+    let sum = 0;
+    const primaryRate = entranceRates[form.bookingType] ?? 50;
+    for (const u of (form.primaryUnits ?? [])) {
+      sum += (Number(u?.guests) || 1) * primaryRate;
+    }
+    for (const row of additionalRoomRows) {
+      const rowRate = entranceRates[row.type] ?? 50;
+      for (const u of (row.ar.units ?? [])) {
+        sum += (Number(u?.guests) || 1) * rowRate;
+      }
+    }
+    return sum;
+  })();
+  const effectiveGuestsPreview = (() => {
+    if (!isMultiRoomPreview) return Number(form.guests || 1);
+    let sum = 0;
+    for (const u of (form.primaryUnits ?? [])) sum += Number(u?.guests) || 1;
+    for (const row of additionalRoomRows) {
+      for (const u of (row.ar.units ?? [])) sum += Number(u?.guests) || 1;
+    }
+    return sum || 1;
+  })();
+  const entranceFeeTotal = perUnitEntranceSum ?? (Number(form.guests || 1) * entranceFeeRate);
 
   async function applyPromo() {
     const code = promoInput.trim();
@@ -954,21 +1036,41 @@ export default function WalkIn({ embedded = false }) {
         // amenities. The duplicated primary entries (for primaryQty > 1)
         // and the sibling entries omit assigned_unit so backend auto-
         // picks a free unit per row.
+        //
+        // Per-unit guests + representative get sourced from
+        // form.primaryUnits[i] / sibling.units[i]. Blank / missing
+        // values fall through to backend-side top-level fallback,
+        // so staff who skipped the sub-form keep the legacy behavior.
+        const primaryUnits = Array.isArray(form.primaryUnits) ? form.primaryUnits : [];
+        const unitPayload = (u) => {
+          if (!u) return {};
+          const out = {};
+          const g = Number(u.guests);
+          if (Number.isFinite(g) && g >= 1) out.guests = g;
+          const n = (u.repName || '').trim();
+          if (n) out.rep_name = n;
+          const p = (u.repPhone || '').trim();
+          if (p) out.rep_phone = p;
+          return out;
+        };
         const primaryEntries = [
-          { room_id: Number(form.roomId), amenities, assigned_unit: form.assigned_unit ?? null },
-          ...Array.from({ length: effectivePrimaryQty - 1 }).map(() => ({
+          { room_id: Number(form.roomId), amenities, assigned_unit: form.assigned_unit ?? null, ...unitPayload(primaryUnits[0]) },
+          ...Array.from({ length: effectivePrimaryQty - 1 }).map((_, i) => ({
             room_id: Number(form.roomId),
             amenities: [],
+            ...unitPayload(primaryUnits[i + 1]),
           })),
         ];
         const siblingEntries = additionalRoomRows.flatMap(r => {
           const q = Math.max(1, Number(r.ar.qty ?? 1));
+          const units = Array.isArray(r.ar.units) ? r.ar.units : [];
           // Explicit unit pick applies to the FIRST slot; the rest
           // (qty > 1) omit assigned_unit so backend auto-picks.
           return Array.from({ length: q }).map((_, i) => ({
             room_id: Number(r.ar.roomId),
             amenities: [],
             ...(i === 0 && r.ar.assigned_unit != null ? { assigned_unit: Number(r.ar.assigned_unit) } : {}),
+            ...unitPayload(units[i]),
           }));
         });
         payload.rooms = [...primaryEntries, ...siblingEntries];
@@ -1290,7 +1392,11 @@ export default function WalkIn({ embedded = false }) {
                       <span className="flex items-center gap-1.5">
                         <i className="fas fa-ticket-alt text-amber-600"></i>
                         Entrance Fee
-                        <span className="text-amber-600 font-normal text-xs">({form.guests} pax × ₱{entranceFeeRate})</span>
+                        <span className="text-amber-600 font-normal text-xs">
+                          {isMultiRoomPreview
+                            ? `(${effectiveGuestsPreview} pax across rooms)`
+                            : `(${form.guests} pax × ₱${entranceFeeRate})`}
+                        </span>
                       </span>
                       <span>{fmtMoney(entranceFeeTotal)}</span>
                     </div>
@@ -1869,6 +1975,51 @@ export default function WalkIn({ embedded = false }) {
                         </div>
                       </div>
                     )}
+
+                    {/* Per-unit roster for the primary room. Visible in
+                        multi-room mode — one row per expanded unit with
+                        guests + optional representative inputs. Blank
+                        rep falls back to the top-level walk-in person
+                        on the backend. Row count tracks primaryQty via
+                        the primaryUnits resize effect above. */}
+                    {form.multiRoomMode && selectedRoom && (form.primaryUnits ?? []).map((u, i) => (
+                      <div key={`primary-unit-${i}`} className="mt-2 rounded-lg border border-slate-200 bg-white px-3 py-2">
+                        <div className="flex items-center justify-between mb-1.5">
+                          <p className="text-[11px] font-semibold text-slate-700">
+                            <i className="fas fa-user-group mr-1 text-slate-400" aria-hidden="true"></i>
+                            {selectedRoom.name}{Number(form.primaryQty ?? 1) > 1 ? ` — unit ${i + 1}` : ''}
+                          </p>
+                          <label className="text-[10px] text-slate-500 inline-flex items-center gap-1">
+                            Guests
+                            <input type="number" min="1" max="200" value={u.guests ?? 1}
+                              onChange={e => setForm(f => {
+                                const next = [...(f.primaryUnits ?? [])];
+                                next[i] = { ...next[i], guests: Math.max(1, Number(e.target.value) || 1) };
+                                return { ...f, primaryUnits: next };
+                              })}
+                              className="w-12 border border-slate-300 rounded px-1.5 py-0.5 text-xs text-right focus:outline-none focus:ring-1 focus:ring-sky-400" />
+                          </label>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <input type="text" value={u.repName ?? ''}
+                            placeholder="Representative (optional)"
+                            onChange={e => setForm(f => {
+                              const next = [...(f.primaryUnits ?? [])];
+                              next[i] = { ...next[i], repName: e.target.value };
+                              return { ...f, primaryUnits: next };
+                            })}
+                            className="border border-slate-200 rounded px-2 py-1 text-[11px] focus:outline-none focus:ring-1 focus:ring-sky-400" />
+                          <input type="tel" value={u.repPhone ?? ''}
+                            placeholder="Rep phone (optional)"
+                            onChange={e => setForm(f => {
+                              const next = [...(f.primaryUnits ?? [])];
+                              next[i] = { ...next[i], repPhone: e.target.value };
+                              return { ...f, primaryUnits: next };
+                            })}
+                            className="border border-slate-200 rounded px-2 py-1 text-[11px] focus:outline-none focus:ring-1 focus:ring-sky-400" />
+                        </div>
+                      </div>
+                    ))}
                   </div>
 
                   {/* Additional rooms in the SAME reservation. All share
@@ -2003,6 +2154,47 @@ export default function WalkIn({ embedded = false }) {
                               </div>
                             );
                           })()}
+
+                          {/* Per-unit roster for this additional room.
+                              Mirrors the primary section's sub-form so
+                              each unit picks up its own guests + rep.
+                              Row count tracks ar.qty via the resize
+                              effect at the top of the component. */}
+                          {row.room && (ar.units ?? []).map((u, uIdx) => (
+                            <div key={`ar-${ar.tempId}-unit-${uIdx}`} className="mt-2 rounded-lg border border-slate-200 bg-white px-3 py-2">
+                              <div className="flex items-center justify-between mb-1.5">
+                                <p className="text-[11px] font-semibold text-slate-700">
+                                  <i className="fas fa-user-group mr-1 text-slate-400" aria-hidden="true"></i>
+                                  {row.room.name}{Number(ar.qty ?? 1) > 1 ? ` — unit ${uIdx + 1}` : ''}
+                                </p>
+                                <label className="text-[10px] text-slate-500 inline-flex items-center gap-1">
+                                  Guests
+                                  <input type="number" min="1" max="200" value={u.guests ?? 1}
+                                    onChange={e => patchRoom({
+                                      units: (ar.units ?? []).map((x, i) => i === uIdx
+                                        ? { ...x, guests: Math.max(1, Number(e.target.value) || 1) }
+                                        : x),
+                                    })}
+                                    className="w-12 border border-slate-300 rounded px-1.5 py-0.5 text-xs text-right focus:outline-none focus:ring-1 focus:ring-sky-400" />
+                                </label>
+                              </div>
+                              <div className="grid grid-cols-2 gap-2">
+                                <input type="text" value={u.repName ?? ''}
+                                  placeholder="Representative (optional)"
+                                  onChange={e => patchRoom({
+                                    units: (ar.units ?? []).map((x, i) => i === uIdx ? { ...x, repName: e.target.value } : x),
+                                  })}
+                                  className="border border-slate-200 rounded px-2 py-1 text-[11px] focus:outline-none focus:ring-1 focus:ring-sky-400" />
+                                <input type="tel" value={u.repPhone ?? ''}
+                                  placeholder="Rep phone (optional)"
+                                  onChange={e => patchRoom({
+                                    units: (ar.units ?? []).map((x, i) => i === uIdx ? { ...x, repPhone: e.target.value } : x),
+                                  })}
+                                  className="border border-slate-200 rounded px-2 py-1 text-[11px] focus:outline-none focus:ring-1 focus:ring-sky-400" />
+                              </div>
+                            </div>
+                          ))}
+
                           {rate > 0 && (
                             <p className="mt-1 text-xs text-sky-700">
                               Subtotal: ₱{(rate * effN * (ar.qty ?? 1)).toLocaleString()}
@@ -2031,12 +2223,18 @@ export default function WalkIn({ embedded = false }) {
                           {
                             tempId: `room-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
                             roomId: '',
+                            qty: 1,
                             // Default to the primary's type + nights.
                             // Staff can override to build a mixed-type
                             // group (Day cottage + Night pavilion in
                             // the same reservation).
                             bookingType: f.bookingType,
                             nights: (f.bookingType === '24hr' || f.bookingType === '24hr-pm') ? f.nights : 1,
+                            // Seed one unit so the sub-form renders
+                            // immediately once a room is picked. The
+                            // resize effect keeps this in sync with
+                            // qty as staff bumps it up.
+                            units: [{ guests: 1, repName: '', repPhone: '' }],
                           },
                         ],
                       }))}
@@ -2051,6 +2249,14 @@ export default function WalkIn({ embedded = false }) {
                   </div>
                   )}
 
+                  {/* Top-level guest count — only shown for single-room
+                      walk-ins. In multi-room / multi-unit mode each unit
+                      carries its own guest count via the per-unit sub-
+                      form above, and this stepper would be misleading
+                      (the backend ignores it when per-row guests are
+                      sent). The summary below still shows a consolidated
+                      "N pax across rooms" readout. */}
+                  {!isMultiRoomPreview && (
                   <div className="col-span-2">
                     <label className="block text-xs font-medium text-slate-700 mb-1">
                       No. of Guests *
@@ -2069,6 +2275,13 @@ export default function WalkIn({ embedded = false }) {
                         className="w-11 h-11 border border-slate-200 rounded-lg text-lg font-bold text-slate-600 hover:bg-slate-100">+</button>
                     </div>
                   </div>
+                  )}
+                  {isMultiRoomPreview && (
+                  <div className="col-span-2 rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 text-[11px] text-slate-600">
+                    <i className="fas fa-circle-info text-slate-400 mr-1" aria-hidden="true"></i>
+                    Guest count is set per room above — total <strong>{effectiveGuestsPreview} pax</strong> across this reservation.
+                  </div>
+                  )}
 
                 </div>
 
@@ -2341,7 +2554,11 @@ export default function WalkIn({ embedded = false }) {
                           </div>
                         )}
                         <div className="flex justify-between text-amber-700 pt-0.5">
-                          <span>Entrance ({form.guests} pax × ₱{entranceFeeRate})</span>
+                          <span>
+                            Entrance {isMultiRoomPreview
+                              ? `(${effectiveGuestsPreview} pax across rooms)`
+                              : `(${form.guests} pax × ₱${entranceFeeRate})`}
+                          </span>
                           <span>{fmtMoney(entranceFeeTotal)}</span>
                         </div>
                       </div>
