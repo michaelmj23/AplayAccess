@@ -393,20 +393,16 @@ export default function WalkIn({ embedded = false }) {
   const [unitAvailByRoom, setUnitAvailByRoom] = useState({});
 
 
-  // Time-slot guards — same rationale as BookingModal.jsx / per-slot
-  // cutoffs in Api\BookingController::sameDayCutoffMessage. Walk-ins
-  // front-end mirrors the guest UX for consistency; the backend
-  // WalkInController is NOT gated on these cutoffs so staff keeps
-  // the override when the counter decision warrants it.
-  //   Day (7 AM – 5 PM):     cutoff 2 PM — guest still gets 3+ hours of use
-  //   Night (6 PM – 6 AM):   cutoff 6 PM — closes at slot start
-  //   24hr (7 AM → 6 AM):    cutoff 4 PM — booking at 5 PM leaves ~13 hours
-  //   24hr-pm (6 PM → 6 PM): cutoff 6 PM — same slot-start rule as Night
+  // Time-slot guards — mirror of HasSameDayCutoff on the backend.
+  // Two families:
+  //   Morning (start 7 AM): Day + 24hr-AM → cutoff 2 PM
+  //   Evening (start 6 PM): Night + 24hr-PM → cutoff midnight (bookable
+  //                         all evening until the date rolls over)
   const isToday          = form.date === today;
   const currentHour      = new Date().getHours();
   const dayPassed        = isToday && currentHour >= 14;
-  const nightPassed      = isToday && currentHour >= 18;
-  const twentyFourPassed = isToday && currentHour >= 16;
+  const nightPassed      = isToday && currentHour >= 24; // never hits while date is today
+  const twentyFourPassed = isToday && currentHour >= 14;
 
   // Auto-switch cascade when the current pick's cutoff passes.
   useEffect(() => {

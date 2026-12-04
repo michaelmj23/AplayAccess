@@ -99,12 +99,12 @@ const STAFF_SLOT_OPTIONS = [
 
 // Same-day slot cutoffs — mirror of HasSameDayCutoff::sameDayCutoffMessage
 // on the backend. Applied uniformly to guest AND staff flows so the UI
-// can't contradict the server. Cutoff rationale per slot:
-//   Day (14):     guest still gets 3+ hours of use
-//   Night (18):   closes at slot start (6 PM)
-//   24hr (16):    booking after 4 PM leaves ~13h of a "24-hour" product
-//   24hr-pm (18): same slot-start rule as Night
-const SLOT_CUTOFF_HOUR = { day: 14, night: 18, "24hr": 16, "24hr-pm": 18 };
+// can't contradict the server. Two families:
+//   Morning (start 7 AM): Day + 24hr-AM → cutoff 2 PM (14)
+//   Evening (start 6 PM): Night + 24hr-PM → cutoff midnight (24 —
+//                         never hits while the chosen date is today
+//                         since the date rolls over first)
+const SLOT_CUTOFF_HOUR = { day: 14, night: 24, "24hr": 14, "24hr-pm": 24 };
 function slotCutoffPassed(slotValue, dateIso /*, staffMode */) {
   const today = (() => {
     const d = new Date();
@@ -642,7 +642,7 @@ export default function RescheduleModal({
                 Fresh booking — {left === 1 ? 'one quick change left' : `${left} quick changes left`} in the first 10 minutes.
               </p>
               <p className="mt-0.5 text-amber-800">
-                Same-day slots are open until each slot's cutoff — Day until 2 PM, 24-hour (AM) until 4 PM, Night and 24-hour (PM) until 6 PM. The usual 24-hour rule returns once the window closes.
+                Same-day slots are open until each slot's cutoff — morning slots (Day / 24-hour AM) until 2 PM, evening slots (Night / 24-hour PM) until midnight. The usual 24-hour rule returns once the window closes.
               </p>
             </div>
           );
@@ -676,7 +676,7 @@ export default function RescheduleModal({
             {slotCutoffPassed(slot, date) && (
               <p className="mt-1 text-[11px] text-rose-700">
                 <i className="fas fa-triangle-exclamation mr-1" aria-hidden="true"></i>
-                This slot is closed for today — Day visits close at 2 PM, 24-hour stays at 4 PM, Night / 24-hour (PM) at 6 PM. Pick a later date.
+                This slot is closed for today — morning slots (Day / 24-hour AM) close at 2 PM. Pick a later date.
               </p>
             )}
           </label>
