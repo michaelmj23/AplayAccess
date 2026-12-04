@@ -1672,16 +1672,12 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
             {booking.status === 'Checked In' && (
               <div className="col-span-2">
                 {!extendOpen ? (
-                  /* For solo bookings the Extend stay trigger stays
-                     here in the body of the detail modal — there's
-                     no group action row where it could live instead.
-                     For group members (groupSize > 1), the trigger
-                     moves to the bottom group-action row so it sits
-                     next to "Extend all" where staff already looks
-                     for bulk / per-row actions; this block then only
-                     renders the inline picker panel when extendOpen
-                     is true. */
-                  Number(booking.groupSize ?? 1) <= 1 ? (
+                  /* Per-sibling Extend trigger. Lives in the body for
+                     solo AND sibling-specific views; hidden only on the
+                     aggregated group row (booking.isGroup), where the
+                     "Extend all" bulk button in the group-action row is
+                     the right action instead. */
+                  !booking.isGroup ? (
                     <button
                       type="button"
                       onClick={() => openExtendPicker('room')}
@@ -3031,7 +3027,7 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
                   when the booking is part of a multi-room reservation
                   AND at least one bulk action is eligible for the
                   current sibling-status mix. */}
-              {Number(booking.groupSize ?? 1) > 1 && Array.isArray(booking.groupSiblings) && (() => {
+              {booking.isGroup && Number(booking.groupSize ?? 1) > 1 && Array.isArray(booking.groupSiblings) && (() => {
                 const hasCheckIn   = booking.groupSiblings.some(s => s.status === 'Confirmed' || s.status === 'No-Show');
                 const hasCheckOut  = booking.groupSiblings.some(s => s.status === 'Checked In');
                 // "Extend all" shows only when at least one sibling is
@@ -3139,21 +3135,6 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
                         <button type="button" onClick={() => setGroupCheckOutConfirm(true)}
                           className="inline-flex items-center justify-center min-h-11 px-4 py-2 bg-indigo-600 text-white rounded text-sm font-medium hover:bg-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2">
                           <i className="fas fa-door-open mr-1" aria-hidden="true"></i>Check out all
-                        </button>
-                      )}
-                      {/* Per-sibling Extend trigger lives alongside
-                          "Extend all" for sibling-specific views only.
-                          Hidden on the aggregated group row (booking.isGroup)
-                          where booking.roomType is the joined "A + B" label
-                          and the button is redundant with "Extend all". For
-                          a specific sibling (groupSize > 1 but not isGroup)
-                          it opens the picker scoped to this chain, same
-                          openExtendPicker('room') the solo button uses. */}
-                      {booking.status === 'Checked In' && !booking.isGroup && (
-                        <button type="button" onClick={() => openExtendPicker('room')}
-                          disabled={extendSubmitting}
-                          className="inline-flex items-center justify-center min-h-11 px-4 py-2 bg-white border border-violet-400 text-violet-700 rounded text-sm font-medium hover:bg-violet-50 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:ring-offset-2">
-                          <i className="fas fa-clock-rotate-left mr-1" aria-hidden="true"></i>Extend {booking.roomType} only
                         </button>
                       )}
                       {hasExtend && (
