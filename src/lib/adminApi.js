@@ -23,7 +23,12 @@ export const updateAdminRoom   = (id, data) => api.patch(`/api/admin/rooms/${id}
 export const deleteAdminRoom   = (id)       => api.delete(`/api/admin/rooms/${id}`);
 
 // ── Guests ───────────────────────────────────────────────────────────────────
+// Full guest directory with spend + engagement signals. admin_or_owner only.
 export const getAdminGuests    = ()         => api.get('/api/admin/guests');
+// Minimal {id, name, email, phone} directory for the WalkIn form's
+// returning-guest search. staff-accessible (front_desk included) so the
+// picker can dedup against existing accounts without needing admin access.
+export const getGuestLookup    = ()         => api.get('/api/admin/guest-lookup');
 
 // ── Staff Users ──────────────────────────────────────────────────────────────
 export const getAdminUsers     = ()         => api.get('/api/admin/users');

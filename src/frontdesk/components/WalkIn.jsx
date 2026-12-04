@@ -8,7 +8,7 @@ import Sidebar from './Layout/Sidebar';
 import { api } from '../../lib/api';
 import { getFdRooms, getFdBookings, createWalkInBooking, addonAvailabilityForSlot } from '../../lib/frontdeskApi';
 import { uploadFile } from '../../lib/uploadApi';
-import { validatePromo, getAdminGuests } from '../../lib/adminApi';
+import { validatePromo, getGuestLookup } from '../../lib/adminApi';
 import Toast, { useToast } from '../../components/ui/Toast';
 import Modal from '../../components/modals/Modal';
 import { fmtMoney, localDateStr } from '../../lib/format';
@@ -168,7 +168,7 @@ export default function WalkIn({ embedded = false }) {
   useEffect(() => {
     if (!formOpen) return;
     let cancelled = false;
-    Promise.allSettled([getAdminGuests(), getFdBookings()])
+    Promise.allSettled([getGuestLookup(), getFdBookings()])
       .then(([gRes, bRes]) => {
         if (cancelled) return;
         // Two layers of "deleted account" detection:
