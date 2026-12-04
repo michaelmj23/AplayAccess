@@ -435,6 +435,7 @@ export default function Bookings({ embedded = false }) {
       const damagesTotal     = sorted.reduce((s, x) => s + Number(x.damagesTotal || 0), 0);
       const lateFee          = sorted.reduce((s, x) => s + Number(x.lateFee || 0), 0);
       const outstanding      = Math.max(0, total + entranceFee + extensionsTotal + damagesTotal + lateFee - paidAmount);
+      const guests           = sorted.reduce((s, x) => s + Number(x.guests || 0), 0);
       const fullyPaid   = sorted.every(x => x.fullyPaid);
       const names = sorted.map(x => x.roomType).filter(Boolean);
       const roomDisplay = names.length <= 2
@@ -451,6 +452,7 @@ export default function Bookings({ embedded = false }) {
         groupRows: sorted,
         roomType: roomDisplay,
         total, paidAmount, entranceFee, extensionsTotal, outstanding, fullyPaid,
+        guests,
         status: topStatus,
         checkIn: earliestCheckIn,
         checkOut: latestCheckOut,
