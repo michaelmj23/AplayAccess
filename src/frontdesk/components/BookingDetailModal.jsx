@@ -1665,16 +1665,25 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
             {booking.status === 'Checked In' && (
               <div className="col-span-2">
                 {!extendOpen ? (
-                  <button
-                    type="button"
-                    onClick={() => openExtendPicker('room')}
-                    className="w-full inline-flex items-center justify-center gap-2 bg-white border-2 border-violet-300 hover:bg-violet-50 text-violet-700 text-xs font-semibold py-2 px-3 rounded-lg transition-colors"
-                  >
-                    <i className="fas fa-clock-rotate-left text-[10px]" aria-hidden="true"></i>
-                    {Number(booking.groupSize ?? 1) > 1
-                      ? `Extend ${booking.roomType} only`
-                      : 'Extend stay'}
-                  </button>
+                  /* For solo bookings the Extend stay trigger stays
+                     here in the body of the detail modal — there's
+                     no group action row where it could live instead.
+                     For group members (groupSize > 1), the trigger
+                     moves to the bottom group-action row so it sits
+                     next to "Extend all" where staff already looks
+                     for bulk / per-row actions; this block then only
+                     renders the inline picker panel when extendOpen
+                     is true. */
+                  Number(booking.groupSize ?? 1) <= 1 ? (
+                    <button
+                      type="button"
+                      onClick={() => openExtendPicker('room')}
+                      className="w-full inline-flex items-center justify-center gap-2 bg-white border-2 border-violet-300 hover:bg-violet-50 text-violet-700 text-xs font-semibold py-2 px-3 rounded-lg transition-colors"
+                    >
+                      <i className="fas fa-clock-rotate-left text-[10px]" aria-hidden="true"></i>
+                      Extend stay
+                    </button>
+                  ) : null
                 ) : (
                   <div className="rounded-xl border-2 border-violet-200 bg-violet-50/40 p-3">
                     <div className="flex items-center justify-between mb-2">
@@ -3123,6 +3132,20 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
                         <button type="button" onClick={() => setGroupCheckOutConfirm(true)}
                           className="inline-flex items-center justify-center min-h-11 px-4 py-2 bg-indigo-600 text-white rounded text-sm font-medium hover:bg-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2">
                           <i className="fas fa-door-open mr-1" aria-hidden="true"></i>Check out all
+                        </button>
+                      )}
+                      {/* Per-sibling Extend trigger lives alongside
+                          "Extend all" so both bulk and single-room
+                          variants are one glance apart. Shown only
+                          when THIS specific sibling is Checked In;
+                          clicking opens the picker scoped to this
+                          booking's chain (same openExtendPicker('room')
+                          call the solo-booking button uses). */}
+                      {booking.status === 'Checked In' && (
+                        <button type="button" onClick={() => openExtendPicker('room')}
+                          disabled={extendSubmitting}
+                          className="inline-flex items-center justify-center min-h-11 px-4 py-2 bg-white border border-violet-400 text-violet-700 rounded text-sm font-medium hover:bg-violet-50 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:ring-offset-2">
+                          <i className="fas fa-clock-rotate-left mr-1" aria-hidden="true"></i>Extend {booking.roomType} only
                         </button>
                       )}
                       {hasExtend && (
