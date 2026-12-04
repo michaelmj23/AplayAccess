@@ -97,19 +97,15 @@ const STAFF_SLOT_OPTIONS = [
   { value: "24hr-pm", label: "24 Hours (PM)", hours: "6 PM – 6 PM next day" },
 ];
 
-// Same-day slot cutoffs — mirror of sameDayCutoffMessage() in
-// Api\BookingController. When the chosen date is today and the slot's
-// cutoff hour has passed, the option is disabled and the modal auto-
-// switches to the next open slot. Staff mode skips these cutoffs: the
-// counter can reschedule a guest into today's Day after 2 PM when
-// warranted. Cutoff rationale per slot:
+// Same-day slot cutoffs — mirror of HasSameDayCutoff::sameDayCutoffMessage
+// on the backend. Applied uniformly to guest AND staff flows so the UI
+// can't contradict the server. Cutoff rationale per slot:
 //   Day (14):     guest still gets 3+ hours of use
 //   Night (18):   closes at slot start (6 PM)
 //   24hr (16):    booking after 4 PM leaves ~13h of a "24-hour" product
 //   24hr-pm (18): same slot-start rule as Night
 const SLOT_CUTOFF_HOUR = { day: 14, night: 18, "24hr": 16, "24hr-pm": 18 };
-function slotCutoffPassed(slotValue, dateIso, staffMode) {
-  if (staffMode) return false;
+function slotCutoffPassed(slotValue, dateIso /*, staffMode */) {
   const today = (() => {
     const d = new Date();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -249,14 +245,14 @@ export default function RescheduleModal({
   }, [slot, nights]);
 
   // If the chosen slot is closed for the picked date (same-day cutoff
-  // passed), auto-switch to the first open option in the guest list.
-  // Staff mode skips this — staffMode is exempt from the cutoffs.
+  // passed), auto-switch to the first open option. Applied to both
+  // guest and staff flows — the backend enforces identical rules.
   useEffect(() => {
-    if (!open || staffMode) return;
+    if (!open) return;
     if (!date || !slot) return;
-    if (!slotCutoffPassed(slot, date, staffMode)) return;
+    if (!slotCutoffPassed(slot, date)) return;
     const options = staffMode ? STAFF_SLOT_OPTIONS : GUEST_SLOT_OPTIONS;
-    const nextOpen = options.find(o => !slotCutoffPassed(o.value, date, staffMode));
+    const nextOpen = options.find(o => !slotCutoffPassed(o.value, date));
     if (nextOpen) setSlot(nextOpen.value);
   }, [open, date, slot, staffMode]);
 
@@ -503,7 +499,7 @@ export default function RescheduleModal({
     if (!targetRoom.slotAllowed) return false;
     if (!targetRoom.available)   return false;
     if (!targetRoom.affordable)  return false;
-    if (slotCutoffPassed(slot, date, staffMode)) return false;
+    if (slotCutoffPassed(slot, date)) return false;
     if (!staffMode && delta > 0.01) return false; // guests: no upgrade; staff: allowed
     // In staff mode, slot matches must honour 24hr-pm as its own
     // value; guest mode coalesces it to 24hr because the guest UI
@@ -642,7 +638,7 @@ export default function RescheduleModal({
             <select value={slot} onChange={e => setSlot(e.target.value)}
               className="mt-1 w-full border border-slate-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500">
               {(staffMode ? STAFF_SLOT_OPTIONS : GUEST_SLOT_OPTIONS).map(o => {
-                const closed = slotCutoffPassed(o.value, date, staffMode);
+                const closed = slotCutoffPassed(o.value, date);
                 return (
                   <option key={o.value} value={o.value} disabled={closed}>
                     {o.label} — {o.hours}{closed ? ' · closed for today' : ''}
@@ -650,7 +646,7 @@ export default function RescheduleModal({
                 );
               })}
             </select>
-            {slotCutoffPassed(slot, date, staffMode) && (
+            {slotCutoffPassed(slot, date) && (
               <p className="mt-1 text-[11px] text-rose-700">
                 <i className="fas fa-triangle-exclamation mr-1" aria-hidden="true"></i>
                 This slot is closed for today — Day visits close at 2 PM, 24-hour stays at 4 PM, Night / 24-hour (PM) at 6 PM. Pick a later date.
