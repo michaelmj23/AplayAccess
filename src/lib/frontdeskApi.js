@@ -181,6 +181,16 @@ export async function updateBookingGuests(bookingId, guests) {
   return res.data;
 }
 
+// PATCH /api/admin/bookings/{id}/representative
+// Per-row walk-in representative edit. Rewrites guest_name /
+// guest_phone on this specific sibling only — no cascade to other
+// siblings or the reservation. Both fields are optional; omitting
+// clears them.
+export async function updateBookingRepresentative(bookingId, payload) {
+  const res = await api.patch(`/api/admin/bookings/${bookingId}/representative`, payload);
+  return res.data;
+}
+
 // POST /api/admin/bookings/{id}/checkout
 export async function checkOutBooking(bookingId) {
   const res = await api.post(`/api/admin/bookings/${bookingId}/checkout`);

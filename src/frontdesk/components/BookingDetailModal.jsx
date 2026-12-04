@@ -6,6 +6,7 @@ import RescheduleModal from '../../components/modals/RescheduleModal.jsx';
 import {
   updateBookingStatus, checkInBooking, checkOutBooking, markBookingNoShow,
   addAmenity, updateAmenity, removeAmenity, downloadStaffReceipt, updateBookingGuests,
+  updateBookingRepresentative,
   getFdRooms, getFdBookings, transferRoom,
   addonAvailabilityForBooking,
   reassignBookingUnit,
@@ -326,6 +327,15 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
   const [showAllGroup,     setShowAllGroup]     = useState(false);
   const [guestCount,       setGuestCount]       = useState(initialBooking.guests ?? 1);
   const [guestLoading,     setGuestLoading]     = useState(false);
+  // Per-row walk-in representative editor. Mirrors the guestEdit
+  // click-to-edit pattern — chip renders text + pencil icon, pencil
+  // opens two inputs (name + phone) inline, Save posts to
+  // /bookings/{id}/representative which only touches guest_name /
+  // guest_phone on this sibling (no cross-sibling cascade).
+  const [repEdit,          setRepEdit]          = useState(false);
+  const [repName,          setRepName]          = useState(initialBooking.representativeName ?? '');
+  const [repPhone,         setRepPhone]         = useState(initialBooking.representativePhone ?? '');
+  const [repLoading,       setRepLoading]       = useState(false);
   const [promoInput,       setPromoInput]       = useState('');
   const [promoLoading,     setPromoLoading]     = useState(false);
   const [promoError,       setPromoError]       = useState('');
@@ -514,6 +524,31 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
       showToast?.('Failed to update guest count.', 'error');
     } finally {
       setGuestLoading(false);
+    }
+  }
+
+  // Save edited per-row representative. Only touches guest_name /
+  // guest_phone on this sibling; no cascade. Leaves both blank → the
+  // backend stores null and the chip hides on next render. applyUpdate
+  // folds the fresh formatBooking payload in so the chip matches the
+  // backend immediately without a parent refetch.
+  async function handleUpdateRepresentative() {
+    setRepLoading(true);
+    try {
+      const res = await updateBookingRepresentative(booking.bookingId, {
+        name:  repName.trim()  || null,
+        phone: repPhone.trim() || null,
+      });
+      applyUpdate(res.data ?? {
+        representativeName:  repName.trim()  || null,
+        representativePhone: repPhone.trim() || null,
+      });
+      setRepEdit(false);
+      showToast?.('Representative updated.', 'success');
+    } catch (err) {
+      showToast?.(err?.response?.data?.message || 'Failed to update representative.', 'error');
+    } finally {
+      setRepLoading(false);
     }
   }
 
@@ -1420,25 +1455,78 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
               {wi && <span className="text-xs text-sky-600 bg-sky-50 px-1 rounded">Walk-in</span>}
               {(() => {
                 // Per-room representative for multi-room walk-ins.
-                // Always render the chip on sibling bookings so staff
-                // sees who the counter recorded as the contact for
-                // THIS room (vs the group booker). When staff skipped
-                // the rep field at create time the backend backfills
-                // guest_name to the top-level walk-in person, so the
-                // chip reads the same name with a "(same as booker)"
-                // tag to make the fallback transparent.
-                const isGroup = Number(booking.groupSize ?? 1) > 1;
-                if (!isGroup) return null;
+                // Only shown on sibling-specific views of a group
+                // walk-in (not the aggregated group row — scope is
+                // ambiguous there, and not solo bookings — the booker
+                // IS the rep).
+                const isGroupMember = Number(booking.groupSize ?? 1) > 1 && !booking.isGroup;
+                if (!isGroupMember) return null;
                 const rep = (booking.representativeName || '').trim();
-                if (!rep) return null;
+                const repPhone = (booking.representativePhone || '').trim();
                 const bookerName = wi ? (wi.name || '').trim() : '';
                 const sameAsBooker = bookerName && rep.toLowerCase() === bookerName.toLowerCase();
-                const repPhone = (booking.representativePhone || '').trim();
+                if (repEdit) {
+                  return (
+                    <div className="mt-1 rounded-lg border border-indigo-200 bg-indigo-50 p-2 space-y-1.5 max-w-sm">
+                      <p className="text-[11px] font-semibold text-indigo-900 flex items-center gap-1">
+                        <i className="fas fa-user-tag text-[10px]" aria-hidden="true"></i>Room representative
+                      </p>
+                      <input
+                        type="text"
+                        value={repName}
+                        onChange={(e) => setRepName(e.target.value)}
+                        maxLength={120}
+                        placeholder="Representative name"
+                        className="w-full rounded border border-indigo-300 bg-white px-2 py-1 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-400"
+                        aria-label="Representative name"
+                      />
+                      <input
+                        type="tel"
+                        value={repPhone}
+                        onChange={(e) => setRepPhone(e.target.value)}
+                        maxLength={40}
+                        placeholder="Phone (optional)"
+                        className="w-full rounded border border-indigo-300 bg-white px-2 py-1 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-400"
+                        aria-label="Representative phone"
+                      />
+                      <div className="flex gap-1.5">
+                        <button type="button" onClick={handleUpdateRepresentative} disabled={repLoading}
+                          className="flex-1 inline-flex items-center justify-center gap-1 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-[11px] font-semibold py-1 rounded">
+                          {repLoading
+                            ? <><i className="fas fa-spinner fa-spin text-[10px]"></i>Saving…</>
+                            : <><i className="fas fa-check text-[10px]"></i>Save</>}
+                        </button>
+                        <button type="button"
+                          onClick={() => {
+                            setRepEdit(false);
+                            setRepName(booking.representativeName ?? '');
+                            setRepPhone(booking.representativePhone ?? '');
+                          }}
+                          disabled={repLoading}
+                          className="inline-flex items-center justify-center bg-white border border-indigo-300 hover:bg-indigo-100 text-indigo-800 text-[11px] font-semibold py-1 px-2 rounded">
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  );
+                }
                 return (
                   <p className="text-[11px] mt-1 inline-flex items-center gap-1 text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-full px-1.5 py-0.5">
                     <i className="fas fa-user-tag text-[10px]" aria-hidden="true"></i>
-                    Room rep: {rep}{repPhone ? ` · ${repPhone}` : ''}
-                    {sameAsBooker && <span className="ml-1 text-indigo-500 font-normal">(same as booker)</span>}
+                    Room rep: {rep || <span className="italic text-indigo-500">not set</span>}
+                    {rep && repPhone ? ` · ${repPhone}` : ''}
+                    {rep && sameAsBooker && <span className="ml-1 text-indigo-500 font-normal">(same as booker)</span>}
+                    <button type="button"
+                      onClick={() => {
+                        setRepName(booking.representativeName ?? '');
+                        setRepPhone(booking.representativePhone ?? '');
+                        setRepEdit(true);
+                      }}
+                      className="ml-1 text-indigo-700 hover:text-indigo-900"
+                      aria-label="Edit representative"
+                    >
+                      <i className="fas fa-pen text-[9px]" aria-hidden="true"></i>
+                    </button>
                   </p>
                 );
               })()}
