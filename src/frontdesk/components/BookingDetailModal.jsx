@@ -2154,7 +2154,7 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
                 </div>
               </div>
             )}
-            {!['Completed','Cancelled'].includes(booking.status) && !booking.promoCode && (
+            {!['Completed','Cancelled'].includes(booking.status) && !booking.promoCode && !booking.isGroup && (
               <div className="col-span-2">
                 <p className="text-xs text-slate-500 mb-1">Apply Promo Code</p>
                 <div className="flex gap-2">
@@ -2178,6 +2178,19 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
                   </button>
                 </div>
                 {promoError && <p className="text-xs text-rose-500 mt-1">{promoError}</p>}
+              </div>
+            )}
+            {/* Group-row explainer: the per-booking promo endpoint
+                would only discount the lead sibling's room rate, which
+                is almost never what staff wants when applying from the
+                group modal. Direct them to open the specific sibling
+                instead. */}
+            {!['Completed','Cancelled'].includes(booking.status) && booking.isGroup && (
+              <div className="col-span-2">
+                <p className="text-[11px] text-slate-500 italic">
+                  <i className="fas fa-tag mr-1 text-slate-400" aria-hidden="true"></i>
+                  Promo codes apply per room. Open a specific room below to add a code there.
+                </p>
               </div>
             )}
             <div className="col-span-2">
