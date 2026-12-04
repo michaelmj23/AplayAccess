@@ -59,6 +59,16 @@ function diffDaysIso(startIso, endIso) {
   const b = new Date(ey, em - 1, ed);
   return Math.round((b - a) / 86400000);
 }
+// Add N days to a "YYYY-MM-DD HH:mm" datetime string, keeping the
+// clock time untouched. Used to project the 24hr multi-night extension
+// end — the backend only returns the 1-night end in the options list,
+// so client-side preview shifts the date component by (nights - 1).
+function addDaysDateTime(dtStr, extraDays) {
+  if (!dtStr || !extraDays) return dtStr;
+  const [date, time] = String(dtStr).split(' ');
+  const shifted = addDaysIso(date, extraDays);
+  return time ? `${shifted} ${time}` : shifted;
+}
 
 function entranceFeeForBooking(booking, rates = FALLBACK_RATES) {
   const type   = booking.bookingType ?? 'day';
@@ -1859,7 +1869,7 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
                                     </span>
                                   </div>
                                   <p className="text-[11px] text-slate-500 mt-0.5">
-                                    {`${fmtDateTime(opt.start)} → ${fmtDateTime(opt.end)}`}
+                                    {`${fmtDateTime(opt.start)} → ${fmtDateTime(addDaysDateTime(opt.end, nights - 1))}`}
                                     <span className="ml-1 text-slate-400">
                                       · {fmtMoney(opt.rate)} × {nights}
                                     </span>
@@ -3521,12 +3531,11 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
         message={(() => {
           const opt = extendOptions?.options?.find(o => o.type === extendSelected?.type);
           if (!opt) return null;
-          const nights = extendScope === 'group'
-            ? (opt.nights ?? 1)
-            : (Number(extendSelected?.nights) || opt.nights || 1);
-          // 24hr unit cost × nights for group preview (per sibling).
-          // Non-24hr options always show opt.total since nights is
-          // fixed to 1 server-side.
+          // Both solo and group paths pass extendSelected.nights to the
+          // backend (see submitExtend), so the preview must read from
+          // the same source. Earlier version hardcoded opt.nights for
+          // group, which silently understated multi-night group cost.
+          const nights = Number(extendSelected?.nights) || opt.nights || 1;
           const perRoom = (opt.type === '24hr' || opt.type === '24hr-pm')
             ? Number(opt.rate || 0) * nights
             : Number(opt.total || opt.rate || 0);
@@ -3547,20 +3556,24 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
                 </div>
                 <div className="flex justify-between gap-3">
                   <span className="text-slate-600">New end</span>
-                  <span className="font-medium text-slate-800 tabular-nums">{fmtDateTime(opt.end)}</span>
+                  <span className="font-medium text-slate-800 tabular-nums">
+                    {fmtDateTime((opt.type === '24hr' || opt.type === '24hr-pm')
+                      ? addDaysDateTime(opt.end, nights - 1)
+                      : opt.end)}
+                  </span>
                 </div>
                 <div className="flex justify-between gap-3 pt-1 border-t border-violet-100">
-                  <span className="text-slate-700 font-semibold">{extendScope === 'group' ? `Cost per room × ${checkedInCount}` : 'Cost added'}</span>
+                  <span className="text-slate-700 font-semibold">{extendScope === 'group' ? `Est. cost × ${checkedInCount} room${checkedInCount === 1 ? '' : 's'}` : 'Cost added'}</span>
                   <span className="font-bold text-violet-900 tabular-nums">
                     {extendScope === 'group'
-                      ? `${fmtMoney(perRoom)} × ${checkedInCount} = ${fmtMoney(perRoom * checkedInCount)}`
+                      ? `${fmtMoney(perRoom)} × ${checkedInCount} ≈ ${fmtMoney(perRoom * checkedInCount)}`
                       : fmtMoney(perRoom)}
                   </span>
                 </div>
               </div>
               {extendScope === 'group' && (
                 <p className="text-[11px] text-slate-600">
-                  Backend re-validates each sibling; any whose chain tip can't accept this slot is skipped with a reason.
+                  Rate shown is for this booking's room — siblings with different room rates are charged their own. Backend re-validates each sibling; any whose chain tip can't accept this slot is skipped with a reason.
                 </p>
               )}
               <p className="text-[11px] text-slate-500">
