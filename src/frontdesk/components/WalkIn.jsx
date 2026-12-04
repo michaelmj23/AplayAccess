@@ -1253,7 +1253,10 @@ export default function WalkIn({ embedded = false }) {
                       )}
                       <tr>
                         <td className="px-4 py-2.5 text-slate-500 font-medium">Guests</td>
-                        <td className="px-4 py-2.5 text-slate-900">{form.guests} pax</td>
+                        <td className="px-4 py-2.5 text-slate-900">
+                          {effectiveGuestsPreview} pax
+                          {isMultiRoomPreview && <span className="ml-1 text-xs text-slate-500">across {(form.additionalRooms?.length ?? 0) + 1} rooms</span>}
+                        </td>
                       </tr>
                       <tr>
                         <td className="px-4 py-2.5 text-slate-500 font-medium">Payment</td>
