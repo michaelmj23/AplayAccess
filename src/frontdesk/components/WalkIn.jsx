@@ -159,7 +159,14 @@ export default function WalkIn({ embedded = false }) {
   // their phone-keyed sibling on next mount when staff supplies the
   // phone. Sorted by lastVisit desc so the most recent returning
   // guest surfaces at the top of suggestions.
+  // Refetch the known-guest list each time the form opens (not just on
+  // page mount) so staff always see freshly registered accounts. Prior
+  // behavior fetched once per page visit, so an account created in
+  // another tab after the Walk-In page was already loaded would never
+  // appear in the search — the list was effectively frozen at mount
+  // time. Scoped to `formOpen` (not every render) to avoid chattering.
   useEffect(() => {
+    if (!formOpen) return;
     let cancelled = false;
     Promise.allSettled([getAdminGuests(), getFdBookings()])
       .then(([gRes, bRes]) => {
@@ -251,7 +258,7 @@ export default function WalkIn({ embedded = false }) {
         setKnownGuests(list);
       });
     return () => { cancelled = true; };
-  }, []);
+  }, [formOpen]);
 
   const guestMatches = useMemo(() => {
     // Normalize for accent-insensitive search — "José" matches "jose",
