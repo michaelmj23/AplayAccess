@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import Modal from "./Modal";
 import ConfirmDialog from "../ui/ConfirmDialog";
+import useFocusTrap from "../../hooks/useFocusTrap.js";
 import { api } from "../../lib/api";
 import { getResortRooms } from "../../lib/resortApi";
 import { rescheduleBooking } from "../../lib/bookingApi";
@@ -147,6 +149,17 @@ export default function RescheduleModal({
   // before/after side-by-side so guests can't say "I didn't mean to
   // pick that slot." Staff mode keeps the same pattern for symmetry.
   const [confirmOpen, setConfirmOpen] = useState(false);
+  // Fullscreen room-image lightbox. Mirror of the BookingModal pattern
+  // — portaled to body so it sits above the modal; Escape + backdrop
+  // tap close. Only rooms with an image get an eye icon.
+  const [lightboxRoom, setLightboxRoom] = useState(null);
+  const lightboxDialogRef = useFocusTrap(!!lightboxRoom);
+  useEffect(() => {
+    if (!lightboxRoom) return;
+    function handleKey(e) { if (e.key === 'Escape') setLightboxRoom(null); }
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [lightboxRoom]);
 
   // Grace-window flag is sampled on open (the modal typically closes on
   // success/cancel well within 10 min, so sampling once is fine); it
@@ -692,7 +705,7 @@ export default function RescheduleModal({
                 else if (!r.available)    reason = "fully booked";
                 else if (!r.affordable)   reason = `over your original rate`;
                 return (
-                  <li key={r.id}>
+                  <li key={r.id} className="relative">
                     <button type="button"
                       onClick={() => !disabled && setTargetRoomId(r.id)}
                       disabled={disabled}
@@ -732,6 +745,23 @@ export default function RescheduleModal({
                         </div>
                       </div>
                     </button>
+                    {/* Eye button — opens a fullscreen lightbox of the
+                        room photo. Sits outside the card <button> as a
+                        sibling (HTML doesn't allow nested buttons).
+                        Only rendered when the catalog has a real
+                        image; the fallback cottage.svg thumbnail
+                        isn't worth a dedicated preview. Positioned
+                        over the thumbnail's top-right corner so it's
+                        visually tied to the image. */}
+                    {r.image && (
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); setLightboxRoom(r); }}
+                        aria-label={`View ${r.name} photo`}
+                        className="absolute left-14 top-2.5 w-6 h-6 inline-flex items-center justify-center rounded-full bg-white/95 ring-1 ring-slate-300 shadow-sm text-slate-700 hover:text-slate-900 hover:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500">
+                        <i className="fas fa-eye text-[10px]" aria-hidden="true"></i>
+                      </button>
+                    )}
                   </li>
                 );
               })}
@@ -965,6 +995,47 @@ export default function RescheduleModal({
             )}
           </div>
         ) : null} />
+
+      {/* Fullscreen room-image lightbox. Portaled to body so it sits
+          above the modal + its backdrop. Tap backdrop or close button
+          to dismiss; Escape key also closes (handler attached above). */}
+      {lightboxRoom && lightboxRoom.image && createPortal(
+        <div
+          ref={lightboxDialogRef}
+          className="fixed inset-0 z-[10001] bg-black/85 flex items-center justify-center p-4"
+          onClick={() => setLightboxRoom(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Photo of ${lightboxRoom.name}`}
+          tabIndex={-1}
+        >
+          <button
+            type="button"
+            onClick={(e) => { e.stopPropagation(); setLightboxRoom(null); }}
+            aria-label="Close photo preview"
+            className="absolute top-4 right-4 w-11 h-11 inline-flex items-center justify-center rounded-full bg-white/20 hover:bg-white/30 text-white text-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
+          >
+            <i className="fas fa-times" aria-hidden="true"></i>
+          </button>
+          <div className="max-w-3xl w-full" onClick={(e) => e.stopPropagation()}>
+            <img
+              src={lightboxRoom.image}
+              alt={lightboxRoom.name}
+              className="w-full max-h-[75vh] object-contain rounded-lg shadow-2xl"
+            />
+            <div className="mt-3 text-white">
+              <p className="text-lg font-bold">{lightboxRoom.name}</p>
+              {lightboxRoom.capacity_label && (
+                <p className="text-sm text-white/80 mt-0.5 flex items-center gap-1.5">
+                  <i className="fas fa-users text-xs" aria-hidden="true"></i>
+                  {lightboxRoom.capacity_label}
+                </p>
+              )}
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
     </Modal>
   );
 }
