@@ -98,8 +98,16 @@ const EMPTY_FORM = {
   primaryQty: 1,
   // Specific physical unit on the primary room (1-indexed into the
   // room's unit_labels). null = backend auto-picks lowest free. Only
-  // meaningful when the selected room's quantity > 1.
+  // meaningful when the selected room's quantity > 1. Legacy scalar,
+  // kept for the single-qty payload path and session-storage back-compat
+  // — the multi-qty UI reads from assignedUnits[] below.
   assigned_unit: null,
+  // Per-slot explicit unit picks for the primary room when primaryQty > 1.
+  // Length tracks assignedUnits.length (NOT primaryQty) so a staff member
+  // can pick 1 specific unit out of 3 staged and leave the other 2 for
+  // auto-assignment. Backend reads rooms[i].assigned_unit; we distribute
+  // this array across the N primary entries in order at submit time.
+  assignedUnits: [],
   // Per-unit roster for the primary room in multi-room mode. One
   // entry per expanded unit (length tracks primaryQty). Each unit
   // carries its own guest count + optional representative name +
@@ -501,6 +509,7 @@ export default function WalkIn({ embedded = false }) {
   useEffect(() => {
     if (form.primaryQty !== 1) setField('primaryQty', 1);
     if (form.assigned_unit != null) setField('assigned_unit', null);
+    if (Array.isArray(form.assignedUnits) && form.assignedUnits.length > 0) setField('assignedUnits', []);
   }, [form.roomId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Keep primaryUnits array length in sync with primaryQty. Growing
@@ -510,14 +519,27 @@ export default function WalkIn({ embedded = false }) {
   useEffect(() => {
     const want = Math.max(1, Number(form.primaryQty) || 1);
     const have = Array.isArray(form.primaryUnits) ? form.primaryUnits.length : 0;
-    if (want === have) return;
+    const haveUnits = Array.isArray(form.assignedUnits) ? form.assignedUnits.length : 0;
+    const needsRosterResize = want !== have;
+    const needsUnitTrim = haveUnits > want;
+    if (!needsRosterResize && !needsUnitTrim) return;
     setForm(f => {
       const cur = Array.isArray(f.primaryUnits) ? f.primaryUnits : [];
-      if (want > cur.length) {
-        const pad = Array.from({ length: want - cur.length }, () => ({ guests: 1, repName: '', repPhone: '' }));
-        return { ...f, primaryUnits: [...cur, ...pad] };
-      }
-      return { ...f, primaryUnits: cur.slice(0, want) };
+      const curUnits = Array.isArray(f.assignedUnits) ? f.assignedUnits : [];
+      const nextRoster = want > cur.length
+        ? [...cur, ...Array.from({ length: want - cur.length }, () => ({ guests: 1, repName: '', repPhone: '' }))]
+        : (want < cur.length ? cur.slice(0, want) : cur);
+      // Trim explicit unit picks if quantity shrank below picks-count.
+      // Keep the head (FIFO semantics match the chip picker's replace
+      // behaviour). Reset form.assigned_unit to the new head so legacy
+      // consumers stay in sync.
+      const nextUnits = curUnits.length > want ? curUnits.slice(0, want) : curUnits;
+      return {
+        ...f,
+        primaryUnits:   nextRoster,
+        assignedUnits:  nextUnits,
+        assigned_unit:  nextUnits[0] ?? f.assigned_unit,
+      };
     });
   }, [form.primaryQty]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -591,32 +613,38 @@ export default function WalkIn({ embedded = false }) {
       return;
     }
     let cancelled = false;
-    // Per-room max-nights. When a specific unit has been picked on
-    // this room (primary form.assigned_unit for form.roomId, or any
-    // sibling's ar.assigned_unit for its roomId), pass it so the
-    // backend caps against that unit — pool count would otherwise
-    // allow a nights span that 422s at submit.
-    const unitForRoom = (rid) => {
-      if (String(rid) === String(form.roomId) && form.assigned_unit != null) {
-        return Number(form.assigned_unit);
+    // Per-room max-nights. When specific units have been picked on
+    // this room, fan out one request per pick and keep the TIGHTEST
+    // cap — the picker must reject any nights span that would 422
+    // for ANY of the picked units.
+    const unitsForRoom = (rid) => {
+      if (String(rid) === String(form.roomId)) {
+        if (Array.isArray(form.assignedUnits) && form.assignedUnits.length > 0) return form.assignedUnits.map(Number);
+        if (form.assigned_unit != null) return [Number(form.assigned_unit)];
       }
       const sibling = (form.additionalRooms || []).find(ar => String(ar.roomId) === String(rid));
-      if (sibling?.assigned_unit != null) return Number(sibling.assigned_unit);
-      return null;
+      if (sibling?.assigned_unit != null) return [Number(sibling.assigned_unit)];
+      return [null];
     };
-    Promise.all(
-      allWalkInRoomIds.map(rid => {
-        const u = unitForRoom(rid);
+    const requests = [];
+    for (const rid of allWalkInRoomIds) {
+      for (const u of unitsForRoom(rid)) {
         const params = { room_id: rid, date: form.date, booking_type: form.bookingType };
         if (u != null) params.assigned_unit = u;
-        return api.get(`/api/availability/max-nights`, { params })
-          .then(r => [rid, Number(r?.data?.data?.max_nights ?? 30)])
-          .catch(() => [rid, 30]);
-      })
-    ).then(entries => {
+        requests.push(
+          api.get(`/api/availability/max-nights`, { params })
+            .then(r => [rid, Number(r?.data?.data?.max_nights ?? 30)])
+            .catch(() => [rid, 30])
+        );
+      }
+    }
+    Promise.all(requests).then(entries => {
       if (cancelled) return;
+      // Reduce per-room: take min across all picked units for that room.
       const next = {};
-      for (const [rid, n] of entries) next[rid] = n;
+      for (const [rid, n] of entries) {
+        next[rid] = next[rid] == null ? n : Math.min(next[rid], n);
+      }
       setMaxNightsByRoom(next);
     });
     return () => { cancelled = true; };
@@ -627,6 +655,7 @@ export default function WalkIn({ embedded = false }) {
     form.date, form.bookingType, is24hr,
     allWalkInRoomIds.join('|'),
     form.assigned_unit,
+    (form.assignedUnits || []).join(','),
     (form.additionalRooms || []).map(ar => `${ar.roomId}:${ar.assigned_unit ?? ''}`).join('|'),
   ]);
 
@@ -1053,14 +1082,18 @@ export default function WalkIn({ embedded = false }) {
           if (p) out.rep_phone = p;
           return out;
         };
-        const primaryEntries = [
-          { room_id: Number(form.roomId), amenities, assigned_unit: form.assigned_unit ?? null, ...unitPayload(primaryUnits[0]) },
-          ...Array.from({ length: effectivePrimaryQty - 1 }).map((_, i) => ({
-            room_id: Number(form.roomId),
-            amenities: [],
-            ...unitPayload(primaryUnits[i + 1]),
-          })),
-        ];
+        // Explicit unit picks are distributed across primary slots in
+        // order. Legacy form.assigned_unit still honoured when the
+        // new array is empty (upgrade path).
+        const primaryPicks = Array.isArray(form.assignedUnits) && form.assignedUnits.length > 0
+          ? form.assignedUnits
+          : (form.assigned_unit != null ? [Number(form.assigned_unit)] : []);
+        const primaryEntries = Array.from({ length: effectivePrimaryQty }).map((_, i) => ({
+          room_id: Number(form.roomId),
+          amenities: i === 0 ? amenities : [],
+          assigned_unit: primaryPicks[i] ?? null,
+          ...unitPayload(primaryUnits[i]),
+        }));
         const siblingEntries = additionalRoomRows.flatMap(r => {
           const q = Math.max(1, Number(r.ar.qty ?? 1));
           const units = Array.isArray(r.ar.units) ? r.ar.units : [];
@@ -1900,43 +1933,85 @@ export default function WalkIn({ embedded = false }) {
                       return null;
                     })()}
                     {/* Unit picker — multi-unit rooms only. Lets staff
-                        direct the guest to a specific cottage (e.g.
-                        "Sunrise") instead of taking a pool assignment.
-                        Null = auto-assign lowest free on save. */}
-                    {selectedRoom && Number(selectedRoom.quantity ?? 1) > 1 && (
-                      <div className="mt-2 rounded-lg bg-indigo-50 border border-indigo-200 px-3 py-2">
-                        <p className="text-xs font-semibold text-indigo-900 mb-1.5">
-                          <i className="fas fa-key mr-1" aria-hidden="true"></i>
-                          Specific {selectedRoom.category === 'cottage' ? 'cottage' : selectedRoom.category === 'pavilion' ? 'pavilion' : 'unit'}
-                          <span className="ml-1 font-normal text-indigo-700/70">(or leave Any for auto-assign)</span>
-                        </p>
-                        <div className="flex flex-wrap gap-1.5">
-                          <button type="button"
-                            onClick={() => setField('assigned_unit', null)}
-                            className={`text-xs px-2.5 py-1 rounded-full border transition-colors ${
-                              !form.assigned_unit
-                                ? 'border-indigo-500 bg-white text-indigo-800 font-semibold'
-                                : 'border-indigo-200 bg-white/70 text-indigo-700 hover:border-indigo-400'
-                            }`}>Any</button>
-                          {Array.from({ length: Number(selectedRoom.quantity ?? 1) }, (_, i) => {
-                            const unit  = i + 1;
-                            const label = Array.isArray(selectedRoom.unit_labels) && selectedRoom.unit_labels[i] && String(selectedRoom.unit_labels[i]).trim()
-                              ? String(selectedRoom.unit_labels[i])
-                              : `Unit ${unit}`;
-                            const picked = Number(form.assigned_unit) === unit;
-                            return (
-                              <button key={unit} type="button"
-                                onClick={() => setField('assigned_unit', unit)}
-                                className={`text-xs px-2.5 py-1 rounded-full border transition-colors ${
-                                  picked
-                                    ? 'border-indigo-500 bg-white text-indigo-800 font-semibold'
-                                    : 'border-indigo-200 bg-white/70 text-indigo-700 hover:border-indigo-400'
-                                }`}>{label}</button>
-                            );
-                          })}
+                        direct the guest to specific cottages (e.g.
+                        "Sunrise + Palm") instead of taking a pool
+                        assignment. Multi-select, capped at how many of
+                        this room are staged (primaryQty). Empty = all
+                        auto-assign. */}
+                    {selectedRoom && Number(selectedRoom.quantity ?? 1) > 1 && (() => {
+                      const cap = form.multiRoomMode
+                        ? Math.max(1, Math.min(Number(selectedRoom.quantity ?? 1), Number(form.primaryQty) || 1))
+                        : 1;
+                      // Legacy scalar + new array coexist. Prefer the
+                      // array; fall through to the scalar if only that
+                      // is set (e.g. from pre-upgrade session state).
+                      const pickedArr = Array.isArray(form.assignedUnits) && form.assignedUnits.length > 0
+                        ? form.assignedUnits
+                        : (form.assigned_unit != null ? [Number(form.assigned_unit)] : []);
+                      const togglePick = (unit) => {
+                        setForm(f => {
+                          const cur = Array.isArray(f.assignedUnits) && f.assignedUnits.length > 0
+                            ? f.assignedUnits
+                            : (f.assigned_unit != null ? [Number(f.assigned_unit)] : []);
+                          let next;
+                          if (cur.includes(unit)) {
+                            next = cur.filter(i => i !== unit);
+                          } else if (cur.length >= cap) {
+                            // FIFO replace when at cap — matches online
+                            // BookingModal so staff see one pattern.
+                            next = [...cur.slice(1), unit];
+                          } else {
+                            next = [...cur, unit];
+                          }
+                          return { ...f, assignedUnits: next, assigned_unit: next[0] ?? null };
+                        });
+                      };
+                      const clearPicks = () => setForm(f => ({ ...f, assignedUnits: [], assigned_unit: null }));
+                      const label = selectedRoom.category === 'cottage' ? 'cottages' : selectedRoom.category === 'pavilion' ? 'pavilions' : 'units';
+                      const labelSingular = selectedRoom.category === 'cottage' ? 'a cottage' : selectedRoom.category === 'pavilion' ? 'a pavilion' : 'a unit';
+                      return (
+                        <div className="mt-2 rounded-lg bg-indigo-50 border border-indigo-200 px-3 py-2">
+                          <p className="text-xs font-semibold text-indigo-900 mb-1.5 flex items-center justify-between gap-2">
+                            <span>
+                              <i className="fas fa-key mr-1" aria-hidden="true"></i>
+                              Pick {cap > 1 ? `${cap} ${label}` : labelSingular}
+                              <span className="ml-1 font-normal text-indigo-700/70">(or leave Any for auto-assign)</span>
+                            </span>
+                            {cap > 1 && (
+                              <span className="font-normal text-indigo-700/80 tabular-nums">
+                                {pickedArr.length} / {cap} picked
+                              </span>
+                            )}
+                          </p>
+                          <div className="flex flex-wrap gap-1.5">
+                            <button type="button"
+                              onClick={clearPicks}
+                              className={`text-xs px-2.5 py-1 rounded-full border transition-colors ${
+                                pickedArr.length === 0
+                                  ? 'border-indigo-500 bg-white text-indigo-800 font-semibold'
+                                  : 'border-indigo-200 bg-white/70 text-indigo-700 hover:border-indigo-400'
+                              }`}>Any</button>
+                            {Array.from({ length: Number(selectedRoom.quantity ?? 1) }, (_, i) => {
+                              const unit  = i + 1;
+                              const uLabel = Array.isArray(selectedRoom.unit_labels) && selectedRoom.unit_labels[i] && String(selectedRoom.unit_labels[i]).trim()
+                                ? String(selectedRoom.unit_labels[i])
+                                : `Unit ${unit}`;
+                              const isPicked = pickedArr.includes(unit);
+                              return (
+                                <button key={unit} type="button"
+                                  onClick={() => togglePick(unit)}
+                                  aria-pressed={isPicked}
+                                  className={`text-xs px-2.5 py-1 rounded-full border transition-colors ${
+                                    isPicked
+                                      ? 'border-indigo-500 bg-white text-indigo-800 font-semibold'
+                                      : 'border-indigo-200 bg-white/70 text-indigo-700 hover:border-indigo-400'
+                                  }`}>{uLabel}</button>
+                              );
+                            })}
+                          </div>
                         </div>
-                      </div>
-                    )}
+                      );
+                    })()}
                     {/* Primary room qty stepper — only shown when
                         the selected room has multiple physical
                         units (cottages, pavilions where quantity

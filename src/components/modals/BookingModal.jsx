@@ -448,11 +448,22 @@ export default function BookingModal({ open, onClose, selectedRoom, rooms, onBoo
   // that 422s at submit.
   useEffect(() => {
     if (!visitDate || !is24NightType) return;
-    const picks = Object.entries(unitByRoom)
-      .filter(([rid, u]) => u != null && allSelectedRoomIds.includes(String(rid)));
-    if (picks.length === 0) return;
+    // unitByRoom values are arrays of picked unit indices. Expand to
+    // (rid, unit) pairs so each explicit pick gets its own max_nights
+    // check, then roll them up to one min-per-room — the whole group
+    // is capped by whichever of the picked units has the tightest
+    // next-booking collision.
+    const pairs = [];
+    for (const rid of allSelectedRoomIds) {
+      const raw = unitByRoom[String(rid)];
+      const arr = Array.isArray(raw) ? raw : (raw != null ? [raw] : []);
+      for (const unit of arr) {
+        if (unit != null) pairs.push([String(rid), unit]);
+      }
+    }
+    if (pairs.length === 0) return;
     let cancelled = false;
-    Promise.all(picks.map(([rid, unit]) =>
+    Promise.all(pairs.map(([rid, unit]) =>
       api.get(`/api/availability/max-nights`, {
         params: {
           room_id:       rid,
@@ -465,11 +476,12 @@ export default function BookingModal({ open, onClose, selectedRoom, rooms, onBoo
         .catch(() => [rid, 30])
     )).then(entries => {
       if (cancelled) return;
-      setMaxNightsByRoom(prev => {
-        const next = { ...prev };
-        for (const [rid, n] of entries) next[rid] = n;
-        return next;
-      });
+      // Reduce per-room: keep the min across that room's picked units.
+      const byRoom = {};
+      for (const [rid, n] of entries) {
+        byRoom[rid] = byRoom[rid] == null ? n : Math.min(byRoom[rid], n);
+      }
+      setMaxNightsByRoom(prev => ({ ...prev, ...byRoom }));
     });
     return () => { cancelled = true; };
   }, [visitDate, bookingType, is24NightType, unitByRoom, allSelectedRoomIds.join('|')]);
@@ -1258,26 +1270,40 @@ export default function BookingModal({ open, onClose, selectedRoom, rooms, onBoo
       // top-level" — degenerating exactly to single-type-per-group.
       if (additionalRooms.length > 0) {
         // Each room entry (primary + siblings) picks up its own
-        // unit pick from unitByRoom. Null = backend auto-pick.
-        // Multi-sibling on the SAME room id still works because the
-        // backend assigns distinct units per sibling in order; the
-        // explicit pick applies to the first slot — subsequent ones
-        // auto-pick around it.
+        // unit pick from unitByRoom. unitByRoom[roomId] is an ARRAY
+        // of staged unit indices; we distribute them across siblings
+        // of that roomId in order (primary first, then additional
+        // siblings in list order). Unassigned slots get null =
+        // backend auto-picks around the explicit ones. This is what
+        // fixes "book 2 Medium Cottages, but can only name 1 unit".
+        const unitsFor = (rid) => {
+          const raw = unitByRoom[String(rid)];
+          return Array.isArray(raw) ? [...raw] : (raw != null ? [raw] : []);
+        };
+        // Pre-consume the primary's unit from each roomId's pool so
+        // remaining siblings of the same room draw from the leftovers.
+        const unitPools = {};
+        const takeUnit = (rid) => {
+          if (!unitPools[String(rid)]) unitPools[String(rid)] = unitsFor(rid);
+          const pool = unitPools[String(rid)];
+          return pool.length > 0 ? pool.shift() : null;
+        };
         bookingPayload.rooms = [
           {
             room_id: room.id,
             amenities: pickedAmenities,
-            assigned_unit: unitByRoom[String(room.id)] ?? null,
+            assigned_unit: takeUnit(room.id) ?? null,
           },
           ...additionalRoomRows.map(r => ({
             room_id: Number(r.ar.roomId),
             amenities: [],
-            assigned_unit: unitByRoom[String(r.ar.roomId)] ?? null,
+            assigned_unit: takeUnit(r.ar.roomId) ?? null,
           })),
         ];
       } else {
         bookingPayload.room_id = room.id;
-        const u = unitByRoom[String(room.id)];
+        const raw = unitByRoom[String(room.id)];
+        const u = Array.isArray(raw) ? raw[0] : raw;
         if (u != null) bookingPayload.assigned_unit = u;
         if (pickedAmenities.length > 0) bookingPayload.amenities = pickedAmenities;
       }
@@ -2192,6 +2218,21 @@ export default function BookingModal({ open, onClose, selectedRoom, rooms, onBoo
                   const decRoom = (r) => {
                     const id = String(r.id);
                     const siblings = additionalRooms.filter(ar => String(ar.roomId) === id);
+                    // Trim this room's picked-units array so it never
+                    // exceeds the new quantity. Drops the TAIL pick —
+                    // same FIFO semantics the chip picker uses on
+                    // replace, so a user manually reducing quantity
+                    // loses the most-recently-added pick, matching
+                    // the mental model of 'undoing the last action'.
+                    setUnitByRoom(prev => {
+                      const raw = prev[id];
+                      const arr = Array.isArray(raw) ? raw : (raw != null ? [raw] : []);
+                      const newCount = Math.max(0, (siblings.length > 0 || String(roomId) === id)
+                        ? (siblings.length > 0 ? siblings.length : 0) + (String(roomId) === id ? 1 : 0) - 1
+                        : 0);
+                      if (arr.length <= newCount) return prev;
+                      return { ...prev, [id]: arr.slice(0, newCount) };
+                    });
                     if (siblings.length > 0) {
                       // Drop one sibling first — keep primary stable.
                       const last = siblings[siblings.length - 1];
@@ -2439,38 +2480,80 @@ export default function BookingModal({ open, onClose, selectedRoom, rooms, onBoo
                           them. */}
                       {selected && Number(r.quantity ?? 1) > 1 && (unitAvailByRoom[String(r.id)]?.length ?? 0) > 0 && (() => {
                         const avail = unitAvailByRoom[String(r.id)] ?? [];
-                        const picked = unitByRoom[String(r.id)] ?? null;
-                        const pick = (val) => setUnitByRoom(prev => ({ ...prev, [String(r.id)]: val }));
+                        // unitByRoom[rid] is an ARRAY of picked unit
+                        // indices (length <= how many copies of this
+                        // room are staged). Normalize legacy scalar
+                        // picks to an array so old session state still
+                        // works mid-upgrade.
+                        const rawPicked = unitByRoom[String(r.id)];
+                        const pickedArr = Array.isArray(rawPicked)
+                          ? rawPicked
+                          : (rawPicked != null ? [rawPicked] : []);
+                        const cap = multiRoomMode ? roomCount : 1;
+                        const anyPicked = pickedArr.length === 0;
+                        const togglePick = (idx) => {
+                          setUnitByRoom(prev => {
+                            const cur = Array.isArray(prev[String(r.id)])
+                              ? prev[String(r.id)]
+                              : (prev[String(r.id)] != null ? [prev[String(r.id)]] : []);
+                            let next;
+                            if (cur.includes(idx)) {
+                              next = cur.filter(i => i !== idx);
+                            } else if (cur.length >= cap) {
+                              // At cap: new pick replaces the oldest
+                              // selection (FIFO). Keeps staff from
+                              // having to deselect manually when they
+                              // change their mind on a ganged pick.
+                              next = [...cur.slice(1), idx];
+                            } else {
+                              next = [...cur, idx];
+                            }
+                            return { ...prev, [String(r.id)]: next };
+                          });
+                        };
+                        const clearPicks = () => setUnitByRoom(prev => ({ ...prev, [String(r.id)]: [] }));
+                        const label = r.category === 'cottage' ? 'cottages' : r.category === 'pavilion' ? 'pavilions' : 'units';
                         return (
                           <div className="mt-2 rounded-lg bg-indigo-50 border border-indigo-200 px-3 py-2">
-                            <p className="text-xs font-semibold text-indigo-900 mb-1.5">
-                              <i className="fas fa-key mr-1" aria-hidden="true"></i>
-                              Pick a {r.category === 'cottage' ? 'cottage' : r.category === 'pavilion' ? 'pavilion' : 'unit'}
-                              <span className="ml-1 font-normal text-indigo-700/70">(or leave to us)</span>
+                            <p className="text-xs font-semibold text-indigo-900 mb-1.5 flex items-center justify-between gap-2">
+                              <span>
+                                <i className="fas fa-key mr-1" aria-hidden="true"></i>
+                                Pick {cap > 1 ? `${cap} ${label}` : (r.category === 'cottage' ? 'a cottage' : r.category === 'pavilion' ? 'a pavilion' : 'a unit')}
+                                <span className="ml-1 font-normal text-indigo-700/70">(or leave to us)</span>
+                              </span>
+                              {cap > 1 && (
+                                <span className="font-normal text-indigo-700/80 tabular-nums">
+                                  {pickedArr.length} / {cap} picked
+                                </span>
+                              )}
                             </p>
                             <div className="flex flex-wrap gap-1.5">
                               <button type="button"
-                                onClick={() => pick(null)}
+                                onClick={clearPicks}
                                 className={`text-xs px-2.5 py-1 rounded-full border transition-colors ${
-                                  picked === null
+                                  anyPicked
                                     ? 'border-indigo-500 bg-white text-indigo-800 font-semibold'
                                     : 'border-indigo-200 bg-white/70 text-indigo-700 hover:border-indigo-400'
                                 }`}>Any available</button>
-                              {avail.map(u => (
-                                <button key={u.index} type="button"
-                                  disabled={!u.available}
-                                  onClick={() => pick(u.index)}
-                                  className={`text-xs px-2.5 py-1 rounded-full border transition-colors ${
-                                    picked === u.index
-                                      ? 'border-indigo-500 bg-white text-indigo-800 font-semibold'
-                                      : u.available
-                                        ? 'border-indigo-200 bg-white/70 text-indigo-700 hover:border-indigo-400'
-                                        : 'border-slate-200 bg-slate-50 text-slate-400 line-through cursor-not-allowed'
-                                  }`}>
-                                  {u.label}
-                                  {!u.available && <span className="ml-1 text-[9px]">booked</span>}
-                                </button>
-                              ))}
+                              {avail.map(u => {
+                                const isPicked = pickedArr.includes(u.index);
+                                return (
+                                  <button key={u.index} type="button"
+                                    disabled={!u.available}
+                                    onClick={() => togglePick(u.index)}
+                                    aria-pressed={isPicked}
+                                    className={`text-xs px-2.5 py-1 rounded-full border transition-colors ${
+                                      isPicked
+                                        ? 'border-indigo-500 bg-white text-indigo-800 font-semibold'
+                                        : u.available
+                                          ? 'border-indigo-200 bg-white/70 text-indigo-700 hover:border-indigo-400'
+                                          : 'border-slate-200 bg-slate-50 text-slate-400 line-through cursor-not-allowed'
+                                    }`}>
+                                    {u.label}
+                                    {!u.available && <span className="ml-1 text-[9px]">booked</span>}
+                                  </button>
+                                );
+                              })}
                             </div>
                           </div>
                         );
