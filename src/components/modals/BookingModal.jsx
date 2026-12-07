@@ -2532,8 +2532,8 @@ export default function BookingModal({ open, onClose, selectedRoom, rooms, onBoo
                                 onClick={clearPicks}
                                 className={`text-xs px-2.5 py-1 rounded-full border transition-colors ${
                                   anyPicked
-                                    ? 'border-indigo-500 bg-white text-indigo-800 font-semibold'
-                                    : 'border-indigo-200 bg-white/70 text-indigo-700 hover:border-indigo-400'
+                                    ? 'border-indigo-600 bg-indigo-600 text-white font-semibold shadow-sm'
+                                    : 'border-indigo-200 bg-white text-indigo-700 hover:border-indigo-400'
                                 }`}>Any available</button>
                               {avail.map(u => {
                                 const isPicked = pickedArr.includes(u.index);
@@ -2544,11 +2544,12 @@ export default function BookingModal({ open, onClose, selectedRoom, rooms, onBoo
                                     aria-pressed={isPicked}
                                     className={`text-xs px-2.5 py-1 rounded-full border transition-colors ${
                                       isPicked
-                                        ? 'border-indigo-500 bg-white text-indigo-800 font-semibold'
+                                        ? 'border-indigo-600 bg-indigo-600 text-white font-semibold shadow-sm'
                                         : u.available
-                                          ? 'border-indigo-200 bg-white/70 text-indigo-700 hover:border-indigo-400'
+                                          ? 'border-indigo-200 bg-white text-indigo-700 hover:border-indigo-400'
                                           : 'border-slate-200 bg-slate-50 text-slate-400 line-through cursor-not-allowed'
                                     }`}>
+                                    {isPicked && <i className="fas fa-check text-[9px] mr-1" aria-hidden="true"></i>}
                                     {u.label}
                                     {!u.available && <span className="ml-1 text-[9px]">booked</span>}
                                   </button>

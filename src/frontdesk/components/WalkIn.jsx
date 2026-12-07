@@ -1988,8 +1988,8 @@ export default function WalkIn({ embedded = false }) {
                               onClick={clearPicks}
                               className={`text-xs px-2.5 py-1 rounded-full border transition-colors ${
                                 pickedArr.length === 0
-                                  ? 'border-indigo-500 bg-white text-indigo-800 font-semibold'
-                                  : 'border-indigo-200 bg-white/70 text-indigo-700 hover:border-indigo-400'
+                                  ? 'border-indigo-600 bg-indigo-600 text-white font-semibold shadow-sm'
+                                  : 'border-indigo-200 bg-white text-indigo-700 hover:border-indigo-400'
                               }`}>Any</button>
                             {Array.from({ length: Number(selectedRoom.quantity ?? 1) }, (_, i) => {
                               const unit  = i + 1;
@@ -2003,9 +2003,12 @@ export default function WalkIn({ embedded = false }) {
                                   aria-pressed={isPicked}
                                   className={`text-xs px-2.5 py-1 rounded-full border transition-colors ${
                                     isPicked
-                                      ? 'border-indigo-500 bg-white text-indigo-800 font-semibold'
-                                      : 'border-indigo-200 bg-white/70 text-indigo-700 hover:border-indigo-400'
-                                  }`}>{uLabel}</button>
+                                      ? 'border-indigo-600 bg-indigo-600 text-white font-semibold shadow-sm'
+                                      : 'border-indigo-200 bg-white text-indigo-700 hover:border-indigo-400'
+                                  }`}>
+                                  {isPicked && <i className="fas fa-check text-[9px] mr-1" aria-hidden="true"></i>}
+                                  {uLabel}
+                                </button>
                               );
                             })}
                           </div>
