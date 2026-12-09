@@ -1,11 +1,13 @@
 import { Link } from "react-router-dom";
 import { Helmet } from "react-helmet-async";
+import { useEffect, useState } from "react";
+import { api } from "../lib/api";
 
 /**
  * Terms & Conditions — Aplaya Beach Resort.
  *
  * Booking rules drawn from what's already enforced in code:
- *   - 20% reservation fee (Setting::pricing()['reservation_fee_pct'])
+ *   - Per-slot reservation fee pct read live from Setting::pricing()
  *   - Entrance fee per pax, collected at the gate, not online
  *   - No refund on downgrade (BookingController::transferRoom policy)
  *   - Receipts are "Booking Confirmations," not BIR Official Receipts
@@ -18,6 +20,30 @@ import { Helmet } from "react-helmet-async";
  * physical location. Owner should confirm.
  */
 export default function Terms() {
+  // Pull live pricing so the "reservation fee" copy matches whatever
+  // the owner set in /owner/settings. Falls through to a neutral
+  // "varies by slot" phrase when the fetch hasn't landed or slots
+  // disagree — keeps the Terms page honest instead of hardcoding 20%.
+  const [pricing, setPricing] = useState(null);
+  useEffect(() => {
+    let cancelled = false;
+    api.get('/api/pricing')
+      .then(r => { if (!cancelled) setPricing(r?.data?.data ?? r?.data ?? null); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
+  const reservationFeeLabel = (() => {
+    if (!pricing) return 'a reservation fee shown at checkout';
+    const legacy = Number(pricing.reservation_fee_pct ?? NaN);
+    const day    = Number(pricing.reservation_fee_pct_day   ?? legacy);
+    const night  = Number(pricing.reservation_fee_pct_night ?? legacy);
+    const h24    = Number(pricing.reservation_fee_pct_24hr  ?? legacy);
+    const vals = [day, night, h24].filter(v => Number.isFinite(v));
+    if (vals.length === 0) return 'a reservation fee shown at checkout';
+    const allEqual = vals.every(v => v === vals[0]);
+    if (allEqual) return <><strong>{vals[0]}% reservation fee</strong></>;
+    return <>a <strong>reservation fee that varies by slot type</strong> (Day {day}%, Night {night}%, 24-hour {h24}%)</>;
+  })();
   return (
     <div className="pt-16 bg-sky-50 min-h-screen">
       <Helmet>
@@ -70,8 +96,8 @@ export default function Terms() {
           <section>
             <h2 className="text-xl font-bold text-slate-900 mt-4 mb-2">3. Payment</h2>
             <ul className="list-disc pl-6 space-y-1">
-              <li>We accept GCash (via PayMongo) for online bookings, and cash at the resort counter for walk-ins or balance settlement.</li>
-              <li>You may pay in full online or pay a <strong>20% reservation fee</strong> to secure the booking; the balance is due at the resort counter on arrival.</li>
+              <li>We accept <strong>GCash</strong> for online bookings, and cash at the resort counter for walk-ins or balance settlement.</li>
+              <li>You may pay in full online or pay {reservationFeeLabel} to secure the booking; the balance is due at the resort counter on arrival. The exact amount is shown on the checkout screen.</li>
               <li>Pending bookings not paid within <strong>30 minutes</strong> are automatically cancelled to free up the room for other guests.</li>
               <li>Applicable promo codes are validated at checkout. Expired or invalid codes are silently ignored — the regular rate applies.</li>
             </ul>
