@@ -3606,6 +3606,21 @@ export default function BookingModal({ open, onClose, selectedRoom, rooms, onBoo
                   <i className="fas fa-lock text-blue-500 mt-0.5 shrink-0" aria-hidden="true"></i>
                   <span>A secure checkout window will open. You can pay via <span className="font-medium">GCash</span>.</span>
                 </div>
+
+                {/* Forfeiture notice — surface the no-show rule at the
+                    checkout moment so the guest can't miss it. Full
+                    policy lives at /terms#cancellation-forfeiture. */}
+                <div className="flex items-start gap-2 text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                  <i className="fas fa-triangle-exclamation text-amber-600 mt-0.5 shrink-0" aria-hidden="true"></i>
+                  <span>
+                    <span className="font-semibold">No-show forfeiture:</span> if you don't check in on the booked day,
+                    {' '}<span className="font-semibold">100% of what you pay today is forfeited</span> and no refund is issued.{' '}
+                    <Link to="/terms#cancellation-forfeiture" target="_blank" rel="noopener noreferrer"
+                      className="underline underline-offset-2 text-amber-800 hover:text-amber-900">
+                      Full policy
+                    </Link>.
+                  </span>
+                </div>
               </div>
 
               {/* Actions */}

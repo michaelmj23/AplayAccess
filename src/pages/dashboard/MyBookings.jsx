@@ -273,9 +273,17 @@ function CancelModalContent({ booking, reservationFeePct, onClose, onConfirmed }
           Are you sure you want to cancel booking{" "}
           <span className="font-semibold text-slate-900">{booking.id}</span>?
         </p>
-        <div className="bg-amber-50 border-l-4 border-amber-400 p-3 text-sm text-amber-800">
-          The {feePct}% reservation fee (approx. ₱{feeAmount.toLocaleString()}) is{" "}
-          <span className="font-medium">non-refundable</span> upon cancellation.
+        <div className="bg-amber-50 border-l-4 border-amber-400 p-3 text-sm text-amber-800 space-y-1">
+          <p>
+            The {feePct}% reservation fee (approx. ₱{feeAmount.toLocaleString()}) is{" "}
+            <span className="font-medium">non-refundable</span> upon cancellation.
+          </p>
+          <p className="text-xs text-amber-700">
+            If you skip without cancelling, the booking is marked No-Show and{" "}
+            <span className="font-semibold">100% of what you paid is forfeited</span>.{" "}
+            <Link to="/terms#cancellation-forfeiture" target="_blank" rel="noopener noreferrer"
+              className="underline underline-offset-2 hover:text-amber-900">Full policy</Link>.
+          </p>
         </div>
         {error && (
           <div className="rounded-md bg-rose-50 border border-rose-200 px-3 py-2 text-sm text-rose-700">{error}</div>

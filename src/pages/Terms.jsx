@@ -77,14 +77,16 @@ export default function Terms() {
             </ul>
           </section>
 
-          <section>
-            <h2 className="text-xl font-bold text-slate-900 mt-4 mb-2">4. Cancellation and refunds</h2>
+          <section id="cancellation-forfeiture">
+            <h2 className="text-xl font-bold text-slate-900 mt-4 mb-2">4. Cancellation, no-show &amp; forfeiture</h2>
             <ul className="list-disc pl-6 space-y-1">
               <li>You may cancel a Pending or Confirmed booking from the <em>My Bookings</em> page any time before check-in.</li>
-              <li><strong>Reservation deposits are non-refundable</strong> — they secure the room against the opportunity cost of holding it for you.</li>
+              <li><strong>No-show forfeiture (online bookings).</strong> If you do not arrive and check in on the booked day, your booking is marked <em>No-Show</em> and <strong>100% of what you paid is forfeited</strong> — this applies whether you paid the reservation deposit only or the full room total. No refund is issued.</li>
+              <li><strong>Reservation deposits are non-refundable</strong> on cancel — they secure the room against the opportunity cost of holding it for you.</li>
               <li>Payments already made for a room that was not yet occupied may be forfeited unless otherwise agreed at the resort's discretion.</li>
               <li><strong>No refund on room downgrade.</strong> If you transfer to a cheaper room after paying, the price difference is not refunded — the resort absorbs the credit internally.</li>
               <li><strong>Upgrade payment.</strong> If you transfer to a more expensive room, the price difference is collected at the resort counter.</li>
+              <li>Walk-in / counter bookings paid in cash at the resort follow the counter's own refund practice and are handled directly by staff; this forfeiture clause governs online-paid reservations.</li>
             </ul>
           </section>
 
