@@ -240,12 +240,18 @@ const FILTERS = [
 ];
 
 // ─── Cancel confirm modal ─────────────────────────────────────────────────────
-function CancelModalContent({ booking, reservationFeePct, onClose, onConfirmed }) {
-  const [cancelling, setCancelling] = useState(false);
-  const [error, setError]           = useState("");
+function CancelModalContent({ booking, onClose, onConfirmed }) {
+  const [error, setError] = useState("");
 
-  const feePct = Number(reservationFeePct || 20);
-  const feeAmount = Math.round(Number(booking.total || 0) * feePct / 100);
+  // What's actually at stake = whatever the guest has paid so far.
+  // Backend `cancel()` only flips status; it issues no refund (Terms §4:
+  // "reservation deposits are non-refundable"). Showing the stored
+  // reservation_fee guess would be wrong whenever the guest paid full
+  // (promo / 100% slot) or when a per-slot pct differs from the legacy
+  // global 20%.
+  const paid = Number(booking.paidAmount ?? 0);
+  const forfeit = paid;
+  const hasPaid = forfeit > 0;
 
   // The actual API call doesn't fire here any more — the parent
   // optimistically marks the booking Cancelled, fans a 15s Undo
@@ -274,13 +280,21 @@ function CancelModalContent({ booking, reservationFeePct, onClose, onConfirmed }
           <span className="font-semibold text-slate-900">{booking.id}</span>?
         </p>
         <div className="bg-amber-50 border-l-4 border-amber-400 p-3 text-sm text-amber-800 space-y-1">
-          <p>
-            The {feePct}% reservation fee (approx. ₱{feeAmount.toLocaleString()}) is{" "}
-            <span className="font-medium">non-refundable</span> upon cancellation.
-          </p>
+          {hasPaid ? (
+            <p>
+              You've paid <span className="font-semibold">₱{forfeit.toLocaleString()}</span> on this booking.
+              Per our cancellation policy, this amount is{" "}
+              <span className="font-semibold">non-refundable</span>.
+            </p>
+          ) : (
+            <p>
+              Nothing has been paid yet on this booking, so there's nothing to forfeit — cancelling
+              simply releases the slot.
+            </p>
+          )}
           <p className="text-xs text-amber-700">
-            If you skip without cancelling, the booking is marked No-Show and{" "}
-            <span className="font-semibold">100% of what you paid is forfeited</span>.{" "}
+            If you skip without cancelling, the booking is marked No-Show and the same amount is
+            forfeited.{" "}
             <Link to="/terms#cancellation-forfeiture" target="_blank" rel="noopener noreferrer"
               className="underline underline-offset-2 hover:text-amber-900">Full policy</Link>.
           </p>
@@ -456,7 +470,6 @@ export default function MyBookings() {
   const navigate       = useNavigate();
   const [checkingIn, setCheckingIn]     = useState(false);
   const [downloadingId, setDownloadingId] = useState(null);
-  const [reservationFeePct, setReservationFeePct] = useState(20);
 
   function load() {
     setLoading(true);
@@ -469,9 +482,6 @@ export default function MyBookings() {
 
   useEffect(() => {
     load();
-    api.get("/api/pricing")
-      .then(r => setReservationFeePct(Number(r.data?.data?.reservation_fee_pct ?? 20)))
-      .catch(() => {});
     // Room catalog, cached once. Needed by BookingModal for the rebook
     // flow (resume mode passes rooms={[]} because the room is locked
     // server-side; rebook needs the full picker so the guest can swap).
@@ -1312,7 +1322,7 @@ export default function MyBookings() {
       {/* ── Cancel modal (shared Modal) ── */}
       <Modal open={!!cancelling} onClose={() => setCancelling(null)} maxWidth="max-w-sm" label="Cancel booking">
         {cancelling && (
-          <CancelModalContent booking={cancelling} reservationFeePct={reservationFeePct}
+          <CancelModalContent booking={cancelling}
             onClose={() => setCancelling(null)} onConfirmed={handleCancelConfirmed} />
         )}
       </Modal>
