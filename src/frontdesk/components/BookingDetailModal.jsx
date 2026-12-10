@@ -30,6 +30,7 @@ import useFocusTrap from '../../hooks/useFocusTrap.js';
 import { useNotifications } from '../../context/NotificationContext.jsx';
 import { useAuth } from '../../context/AuthContext';
 import ConfirmDialog from '../../components/ui/ConfirmDialog.jsx';
+import ManifestCaptureModal from '../../components/modals/ManifestCaptureModal.jsx';
 
 // Entrance fee rates per adult — matches Setting::pricing() defaults.
 // Fallback rates for pre-mount / offline render. Live rates come from
@@ -336,6 +337,10 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
   const [repName,          setRepName]          = useState(initialBooking.representativeName ?? '');
   const [repPhone,         setRepPhone]         = useState(initialBooking.representativePhone ?? '');
   const [repLoading,       setRepLoading]       = useState(false);
+  // Guest manifest capture modal. Opened from the manifest row in
+  // the Guests panel and (soft prompt) when staff click Check In on
+  // a booking that still has an empty manifest.
+  const [manifestOpen,     setManifestOpen]     = useState(false);
   const [promoInput,       setPromoInput]       = useState('');
   const [promoLoading,     setPromoLoading]     = useState(false);
   const [promoError,       setPromoError]       = useState('');
@@ -447,6 +452,13 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
         // here would leave those fields stale and mislead billing.
         applyUpdate(res.data ?? { status: 'Checked In', checkedInAt: res.checkedInAt, entranceFee: ef });
         refreshNotifications?.();
+        // Soft prompt — if no manifest has been captured yet, open the
+        // capture modal right after check-in. Non-blocking: staff who
+        // want to collect IDs later can just close it. Deliberately
+        // post-check-in so the room board updates immediately; the
+        // manifest is for the registry, not for gating entry.
+        const manifestLen = Array.isArray(res.data?.manifest) ? res.data.manifest.length : 0;
+        if (manifestLen === 0) setManifestOpen(true);
       } else if (type === 'checkout') {
         const res = await checkOutBooking(booking.bookingId);
         applyUpdate(res.data ?? { status: 'Completed', checkedOutAt: res.checkedOutAt });
@@ -1569,6 +1581,29 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
             <div>
               <p className="text-xs text-slate-500">Guests</p>
               <p>{booking.guests} pax</p>
+              {/* Manifest status pill — surfaces whether staff have
+                  captured the per-person identities. Shown inline with
+                  the pax count because the two numbers answer the same
+                  question ("how many people, and who are they?"). */}
+              {!booking.isGroup && (() => {
+                const entries = Array.isArray(booking.manifest) ? booking.manifest.length : 0;
+                const pax = Number(booking.guests || 0);
+                const isComplete = entries > 0 && entries >= pax;
+                return (
+                  <button type="button" onClick={() => setManifestOpen(true)}
+                    className={`mt-1 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold transition ${
+                      isComplete
+                        ? "bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                        : entries > 0
+                        ? "bg-amber-50 text-amber-700 hover:bg-amber-100"
+                        : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                    }`}
+                    title={isComplete ? "Manifest complete — edit" : entries > 0 ? "Partial manifest — complete it" : "No manifest — capture guest identities"}>
+                    <i className={`fas ${isComplete ? "fa-id-card" : "fa-id-card-alt"} text-[9px]`} aria-hidden="true"></i>
+                    {entries > 0 ? `Manifest ${entries}/${pax}` : "Capture manifest"}
+                  </button>
+                );
+              })()}
             </div>
             <div>
               <p className="text-xs text-slate-500">Check-in</p>
@@ -3544,6 +3579,16 @@ export default function BookingDetailModal({ booking: initialBooking, onClose, o
           </div>
         </Modal>
       )}
+
+      <ManifestCaptureModal
+        open={manifestOpen}
+        booking={booking}
+        onClose={() => setManifestOpen(false)}
+        onSaved={(fresh) => {
+          if (fresh) applyUpdate(fresh);
+          showToast?.('Manifest saved.', 'success');
+        }}
+      />
 
       <RescheduleModal
         open={!!rescheduleMode}

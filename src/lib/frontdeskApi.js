@@ -191,6 +191,17 @@ export async function updateBookingRepresentative(bookingId, payload) {
   return res.data;
 }
 
+// PUT /api/admin/bookings/{id}/manifest
+// Replaces the booking's guest manifest with the given entries. Full
+// replace, not merge — the capture modal always submits the complete
+// list. Payload: { entries: [{ name, age_bracket, companion_name?,
+// id_type?, id_last4? }, …] }. Server rejects minors without a
+// companion name and ID numbers longer than 4 digits.
+export async function saveBookingManifest(bookingId, entries) {
+  const res = await api.put(`/api/admin/bookings/${bookingId}/manifest`, { entries });
+  return res.data;
+}
+
 // POST /api/admin/bookings/{id}/checkout
 export async function checkOutBooking(bookingId) {
   const res = await api.post(`/api/admin/bookings/${bookingId}/checkout`);
