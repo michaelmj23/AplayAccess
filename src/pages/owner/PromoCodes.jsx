@@ -3,6 +3,7 @@ import { Helmet } from "react-helmet-async";
 import Modal from "../../components/modals/Modal.jsx";
 import ConfirmDialog from "../../components/ui/ConfirmDialog.jsx";
 import Toast, { useToast } from "../../components/ui/Toast";
+import Tooltip from "../../components/ui/Tooltip.jsx";
 import { getPromoCodes, createPromoCode, updatePromoCode, deletePromoCode, togglePromoActive } from "../../lib/adminApi.js";
 import { localDateStr } from "../../lib/format";
 import useDebounce from "../../hooks/useDebounce.js";
@@ -710,31 +711,41 @@ export default function PromoCodes() {
                       </td>
                       <td className="px-5 py-3" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center justify-end gap-2">
-                          <button type="button" onClick={() => copyCode(code.code)} title={`Copy code ${code.code}`} aria-label={`Copy code ${code.code}`}
-                            className="h-11 w-11 rounded-lg hover:bg-slate-100 flex items-center justify-center text-slate-600 hover:text-slate-800 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-2">
-                            <i className="fas fa-copy text-sm" aria-hidden="true"></i>
-                          </button>
+                          <Tooltip label="Copy code">
+                            <button type="button" onClick={() => copyCode(code.code)} aria-label={`Copy code ${code.code}`}
+                              className="h-11 w-11 rounded-lg hover:bg-slate-100 flex items-center justify-center text-slate-600 hover:text-slate-800 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-2">
+                              <i className="fas fa-copy text-sm" aria-hidden="true"></i>
+                            </button>
+                          </Tooltip>
                           {!isAdminView && (<>
-                          <button type="button" onClick={() => openEdit(code)} title={`Edit ${code.code}`} aria-label={`Edit ${code.code}`}
-                            className="h-11 w-11 rounded-lg hover:bg-sky-50 flex items-center justify-center text-sky-700 hover:text-sky-800 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:ring-offset-2">
-                            <i className="fas fa-pen text-sm" aria-hidden="true"></i>
-                          </button>
-                          <button type="button" onClick={() => openDuplicate(code)} title={`Duplicate ${code.code}`} aria-label={`Duplicate ${code.code}`}
-                            className="h-11 w-11 rounded-lg hover:bg-violet-50 flex items-center justify-center text-violet-600 hover:text-violet-800 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:ring-offset-2">
-                            <i className="fas fa-clone text-sm" aria-hidden="true"></i>
-                          </button>
+                          <Tooltip label="Edit">
+                            <button type="button" onClick={() => openEdit(code)} aria-label={`Edit ${code.code}`}
+                              className="h-11 w-11 rounded-lg hover:bg-sky-50 flex items-center justify-center text-sky-700 hover:text-sky-800 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:ring-offset-2">
+                              <i className="fas fa-pen text-sm" aria-hidden="true"></i>
+                            </button>
+                          </Tooltip>
+                          <Tooltip label="Duplicate">
+                            <button type="button" onClick={() => openDuplicate(code)} aria-label={`Duplicate ${code.code}`}
+                              className="h-11 w-11 rounded-lg hover:bg-violet-50 flex items-center justify-center text-violet-600 hover:text-violet-800 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:ring-offset-2">
+                              <i className="fas fa-clone text-sm" aria-hidden="true"></i>
+                            </button>
+                          </Tooltip>
                           </>)}
-                          <button type="button" onClick={() => requestToggleActive(code)} title={code.is_active ? `Deactivate ${code.code}` : `Activate ${code.code}`} aria-label={code.is_active ? `Deactivate ${code.code}` : `Activate ${code.code}`}
-                            className={`h-11 w-11 rounded-lg flex items-center justify-center transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 ${code.is_active
-                              ? "hover:bg-amber-50 text-amber-600 hover:text-amber-800 focus-visible:ring-amber-500"
-                              : "hover:bg-emerald-50 text-emerald-600 hover:text-emerald-800 focus-visible:ring-emerald-500"}`}>
-                            <i className={`fas ${code.is_active ? "fa-toggle-off" : "fa-toggle-on"} text-sm`} aria-hidden="true"></i>
-                          </button>
+                          <Tooltip label={code.is_active ? "Deactivate" : "Activate"}>
+                            <button type="button" onClick={() => requestToggleActive(code)} aria-label={code.is_active ? `Deactivate ${code.code}` : `Activate ${code.code}`}
+                              className={`h-11 w-11 rounded-lg flex items-center justify-center transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 ${code.is_active
+                                ? "hover:bg-amber-50 text-amber-600 hover:text-amber-800 focus-visible:ring-amber-500"
+                                : "hover:bg-emerald-50 text-emerald-600 hover:text-emerald-800 focus-visible:ring-emerald-500"}`}>
+                              <i className={`fas ${code.is_active ? "fa-toggle-off" : "fa-toggle-on"} text-sm`} aria-hidden="true"></i>
+                            </button>
+                          </Tooltip>
                           {!isAdminView && (
-                          <button type="button" onClick={() => setDeleteTarget(code)} title={`Delete ${code.code}`} aria-label={`Delete ${code.code}`}
-                            className="h-11 w-11 rounded-lg hover:bg-rose-50 flex items-center justify-center text-rose-600 hover:text-rose-800 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2">
-                            <i className="fas fa-trash text-sm" aria-hidden="true"></i>
-                          </button>
+                          <Tooltip label="Delete">
+                            <button type="button" onClick={() => setDeleteTarget(code)} aria-label={`Delete ${code.code}`}
+                              className="h-11 w-11 rounded-lg hover:bg-rose-50 flex items-center justify-center text-rose-600 hover:text-rose-800 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2">
+                              <i className="fas fa-trash text-sm" aria-hidden="true"></i>
+                            </button>
+                          </Tooltip>
                           )}
                         </div>
                       </td>

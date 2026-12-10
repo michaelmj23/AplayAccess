@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { Helmet } from "react-helmet-async";
 import Modal from "../../components/modals/Modal.jsx";
 import Toast, { useToast } from "../../components/ui/Toast";
+import Tooltip from "../../components/ui/Tooltip.jsx";
 import { getAdminGuests } from "../../lib/adminApi";
 import useDebounce from "../../hooks/useDebounce.js";
 import { fmtGuestEmail } from "../../lib/format.js";
@@ -357,14 +358,18 @@ export default function AdminGuests() {
                       </td>
                       <td className="px-6 py-4" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center justify-end gap-2">
-                          <button type="button" onClick={() => copyEmail(g.email)} title={`Copy ${g.name}'s email`} aria-label={`Copy ${g.name}'s email`}
-                            className="h-11 w-11 rounded-lg hover:bg-slate-100 flex items-center justify-center text-slate-600 hover:text-slate-800 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-2">
-                            <i className="fas fa-envelope text-sm" aria-hidden="true"></i>
-                          </button>
-                          <button type="button" onClick={() => setViewGuest(g)} title={`View ${g.name}'s details`} aria-label={`View ${g.name}'s details`}
-                            className="h-11 w-11 rounded-lg hover:bg-sky-50 flex items-center justify-center text-sky-700 hover:text-sky-800 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:ring-offset-2">
-                            <i className="fas fa-eye text-sm" aria-hidden="true"></i>
-                          </button>
+                          <Tooltip label="Copy email">
+                            <button type="button" onClick={() => copyEmail(g.email)} aria-label={`Copy ${g.name}'s email`}
+                              className="h-11 w-11 rounded-lg hover:bg-slate-100 flex items-center justify-center text-slate-600 hover:text-slate-800 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-2">
+                              <i className="fas fa-envelope text-sm" aria-hidden="true"></i>
+                            </button>
+                          </Tooltip>
+                          <Tooltip label="View details">
+                            <button type="button" onClick={() => setViewGuest(g)} aria-label={`View ${g.name}'s details`}
+                              className="h-11 w-11 rounded-lg hover:bg-sky-50 flex items-center justify-center text-sky-700 hover:text-sky-800 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:ring-offset-2">
+                              <i className="fas fa-eye text-sm" aria-hidden="true"></i>
+                            </button>
+                          </Tooltip>
                         </div>
                       </td>
                     </tr>
