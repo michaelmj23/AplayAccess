@@ -3,6 +3,7 @@ import { Helmet } from "react-helmet-async";
 import Modal from "../../components/modals/Modal.jsx";
 import ConfirmDialog from "../../components/ui/ConfirmDialog.jsx";
 import Toast, { useToast } from "../../components/ui/Toast";
+import Tooltip from "../../components/ui/Tooltip.jsx";
 import { getAdminReviews, updateAdminReview, deleteAdminReview } from "../../lib/adminApi";
 import useDebounce from "../../hooks/useDebounce.js";
 import { useNotifications } from "../../context/NotificationContext.jsx";
@@ -433,31 +434,39 @@ export default function AdminReviews() {
 
                       {review.status === "Pending" && (
                         <>
-                          <button type="button" onClick={() => setPendingAction({ id: review.id, type: "approve", label: "Approve Review", desc: "This review will be approved and made visible to guests." })}
-                            className="h-11 w-11 rounded-lg hover:bg-sky-50 flex items-center justify-center text-sky-700 hover:text-sky-800 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:ring-offset-2"
-                            title={`Approve review by ${review.guestName}`} aria-label={`Approve review by ${review.guestName}`}>
-                            <i className="fas fa-check text-sm" aria-hidden="true"></i>
-                          </button>
-                          <button type="button" onClick={() => setPendingAction({ id: review.id, type: "reject", label: "Reject Review", desc: "This review will be rejected and hidden from guests." })}
-                            className="h-11 w-11 rounded-lg hover:bg-rose-50 flex items-center justify-center text-rose-600 hover:text-rose-800 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2"
-                            title={`Reject review by ${review.guestName}`} aria-label={`Reject review by ${review.guestName}`}>
-                            <i className="fas fa-ban text-sm" aria-hidden="true"></i>
-                          </button>
+                          <Tooltip label="Approve">
+                            <button type="button" onClick={() => setPendingAction({ id: review.id, type: "approve", label: "Approve Review", desc: "This review will be approved and made visible to guests." })}
+                              className="h-11 w-11 rounded-lg hover:bg-sky-50 flex items-center justify-center text-sky-700 hover:text-sky-800 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:ring-offset-2"
+                              aria-label={`Approve review by ${review.guestName}`}>
+                              <i className="fas fa-check text-sm" aria-hidden="true"></i>
+                            </button>
+                          </Tooltip>
+                          <Tooltip label="Reject">
+                            <button type="button" onClick={() => setPendingAction({ id: review.id, type: "reject", label: "Reject Review", desc: "This review will be rejected and hidden from guests." })}
+                              className="h-11 w-11 rounded-lg hover:bg-rose-50 flex items-center justify-center text-rose-600 hover:text-rose-800 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2"
+                              aria-label={`Reject review by ${review.guestName}`}>
+                              <i className="fas fa-ban text-sm" aria-hidden="true"></i>
+                            </button>
+                          </Tooltip>
                         </>
                       )}
 
-                      <button type="button" onClick={() => setPendingAction({ id: review.id, type: "feature", label: review.featured ? "Unfeature Review" : "Feature Review", desc: review.featured ? "Remove this review from the featured section." : "This review will be highlighted in the featured section.", featured: !review.featured })}
-                        className={`h-11 w-11 rounded-lg flex items-center justify-center transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 ${
-                          review.featured ? "hover:bg-rose-50 text-rose-600 hover:text-rose-800 focus-visible:ring-rose-500" : "hover:bg-emerald-50 text-emerald-600 hover:text-emerald-800 focus-visible:ring-emerald-500"
-                        }`} title={review.featured ? `Unfeature review by ${review.guestName}` : `Feature review by ${review.guestName}`} aria-label={review.featured ? `Unfeature review by ${review.guestName}` : `Feature review by ${review.guestName}`} aria-pressed={!!review.featured}>
-                        <i className={`fas fa-heart text-sm`} aria-hidden="true"></i>
-                      </button>
+                      <Tooltip label={review.featured ? "Unfeature" : "Feature"}>
+                        <button type="button" onClick={() => setPendingAction({ id: review.id, type: "feature", label: review.featured ? "Unfeature Review" : "Feature Review", desc: review.featured ? "Remove this review from the featured section." : "This review will be highlighted in the featured section.", featured: !review.featured })}
+                          className={`h-11 w-11 rounded-lg flex items-center justify-center transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 ${
+                            review.featured ? "hover:bg-rose-50 text-rose-600 hover:text-rose-800 focus-visible:ring-rose-500" : "hover:bg-emerald-50 text-emerald-600 hover:text-emerald-800 focus-visible:ring-emerald-500"
+                          }`} aria-label={review.featured ? `Unfeature review by ${review.guestName}` : `Feature review by ${review.guestName}`} aria-pressed={!!review.featured}>
+                          <i className={`fas fa-heart text-sm`} aria-hidden="true"></i>
+                        </button>
+                      </Tooltip>
 
-                      <button type="button" onClick={() => setPendingAction({ id: review.id, type: "delete", label: "Delete Review", desc: `Delete review by ${review.guestName}? You can undo within 6 seconds.`, review })}
-                        className="h-11 w-11 rounded-lg hover:bg-rose-50 flex items-center justify-center text-slate-600 hover:text-rose-700 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2"
-                        title={`Delete review by ${review.guestName}`} aria-label={`Delete review by ${review.guestName}`}>
-                        <i className="fas fa-trash-alt text-sm" aria-hidden="true"></i>
-                      </button>
+                      <Tooltip label="Delete">
+                        <button type="button" onClick={() => setPendingAction({ id: review.id, type: "delete", label: "Delete Review", desc: `Delete review by ${review.guestName}? You can undo within 6 seconds.`, review })}
+                          className="h-11 w-11 rounded-lg hover:bg-rose-50 flex items-center justify-center text-slate-600 hover:text-rose-700 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2"
+                          aria-label={`Delete review by ${review.guestName}`}>
+                          <i className="fas fa-trash-alt text-sm" aria-hidden="true"></i>
+                        </button>
+                      </Tooltip>
                     </div>
                   </div>
                 </div>

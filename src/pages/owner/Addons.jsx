@@ -4,6 +4,7 @@ import { Helmet } from "react-helmet-async";
 import Modal from "../../components/modals/Modal.jsx";
 import ConfirmDialog from "../../components/ui/ConfirmDialog.jsx";
 import Toast, { useToast } from "../../components/ui/Toast";
+import Tooltip from "../../components/ui/Tooltip.jsx";
 import { getAdminAddons, createAdminAddon, updateAdminAddon, deleteAdminAddon } from "../../lib/adminApi";
 import { addonAvailabilityForSlot } from "../../lib/frontdeskApi";
 import { isLowStock as isLowStockFn, findLowStock } from "../../lib/addonStock";
@@ -773,26 +774,34 @@ export default function AdminAddons() {
                       </td>
                       <td className="px-6 py-4" onClick={e => e.stopPropagation()}>
                         <div className="flex items-center gap-2">
-                          <button type="button" onClick={() => openEdit(item)} title={`Edit ${item.name}`} aria-label={`Edit ${item.name}`}
-                            className="h-11 w-11 rounded-lg hover:bg-sky-50 flex items-center justify-center text-sky-700 hover:text-sky-800 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:ring-offset-2">
-                            <i className="fas fa-pen text-sm" aria-hidden="true"></i>
-                          </button>
-                          <button type="button" onClick={() => openDuplicate(item)} title={`Duplicate ${item.name}`} aria-label={`Duplicate ${item.name}`}
-                            className="h-11 w-11 rounded-lg hover:bg-violet-50 flex items-center justify-center text-violet-600 hover:text-violet-800 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:ring-offset-2">
-                            <i className="fas fa-copy text-sm" aria-hidden="true"></i>
-                          </button>
-                          <button type="button"
-                            onClick={() => requestToggleActive(item)} title={item.is_active ? `Deactivate ${item.name}` : `Activate ${item.name}`} aria-label={item.is_active ? `Deactivate ${item.name}` : `Activate ${item.name}`}
-                            className={`h-11 w-11 rounded-lg flex items-center justify-center transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 ${item.is_active
-                              ? "hover:bg-amber-50 text-amber-600 hover:text-amber-800 focus-visible:ring-amber-500"
-                              : "hover:bg-emerald-50 text-emerald-600 hover:text-emerald-800 focus-visible:ring-emerald-500"}`}
-                          >
-                            <i className={`fas ${item.is_active ? "fa-toggle-off" : "fa-toggle-on"} text-sm`} aria-hidden="true"></i>
-                          </button>
-                          <button type="button" onClick={() => setConfirmDelete(item)} title={`Delete ${item.name}`} aria-label={`Delete ${item.name}`}
-                            className="h-11 w-11 rounded-lg hover:bg-rose-50 flex items-center justify-center text-rose-600 hover:text-rose-800 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2">
-                            <i className="fas fa-trash text-sm" aria-hidden="true"></i>
-                          </button>
+                          <Tooltip label="Edit">
+                            <button type="button" onClick={() => openEdit(item)} aria-label={`Edit ${item.name}`}
+                              className="h-11 w-11 rounded-lg hover:bg-sky-50 flex items-center justify-center text-sky-700 hover:text-sky-800 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:ring-offset-2">
+                              <i className="fas fa-pen text-sm" aria-hidden="true"></i>
+                            </button>
+                          </Tooltip>
+                          <Tooltip label="Duplicate">
+                            <button type="button" onClick={() => openDuplicate(item)} aria-label={`Duplicate ${item.name}`}
+                              className="h-11 w-11 rounded-lg hover:bg-violet-50 flex items-center justify-center text-violet-600 hover:text-violet-800 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:ring-offset-2">
+                              <i className="fas fa-copy text-sm" aria-hidden="true"></i>
+                            </button>
+                          </Tooltip>
+                          <Tooltip label={item.is_active ? "Deactivate" : "Activate"}>
+                            <button type="button"
+                              onClick={() => requestToggleActive(item)} aria-label={item.is_active ? `Deactivate ${item.name}` : `Activate ${item.name}`}
+                              className={`h-11 w-11 rounded-lg flex items-center justify-center transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 ${item.is_active
+                                ? "hover:bg-amber-50 text-amber-600 hover:text-amber-800 focus-visible:ring-amber-500"
+                                : "hover:bg-emerald-50 text-emerald-600 hover:text-emerald-800 focus-visible:ring-emerald-500"}`}
+                            >
+                              <i className={`fas ${item.is_active ? "fa-toggle-off" : "fa-toggle-on"} text-sm`} aria-hidden="true"></i>
+                            </button>
+                          </Tooltip>
+                          <Tooltip label="Delete">
+                            <button type="button" onClick={() => setConfirmDelete(item)} aria-label={`Delete ${item.name}`}
+                              className="h-11 w-11 rounded-lg hover:bg-rose-50 flex items-center justify-center text-rose-600 hover:text-rose-800 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2">
+                              <i className="fas fa-trash text-sm" aria-hidden="true"></i>
+                            </button>
+                          </Tooltip>
                         </div>
                       </td>
                     </tr>

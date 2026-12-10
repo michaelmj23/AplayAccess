@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { Helmet } from "react-helmet-async";
 import Modal from "../../components/modals/Modal.jsx";
 import Toast, { useToast } from "../../components/ui/Toast";
+import Tooltip from "../../components/ui/Tooltip.jsx";
 import ConfirmDialog from "../../components/ui/ConfirmDialog.jsx";
 import {
   getAdminAnnouncements,
@@ -726,18 +727,24 @@ export default function AdminAnnouncements() {
                       {/* Actions */}
                       <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center justify-end gap-2">
-                          <button type="button" onClick={() => openEdit(item)} title={`Edit ${item.title}`} aria-label={`Edit ${item.title}`}
-                            className="h-11 w-11 rounded-lg hover:bg-sky-50 flex items-center justify-center text-sky-700 hover:text-sky-800 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:ring-offset-2">
-                            <i className="fas fa-pen text-sm" aria-hidden="true"></i>
-                          </button>
-                          <button type="button" onClick={() => openDuplicate(item)} title={`Duplicate ${item.title}`} aria-label={`Duplicate ${item.title}`}
-                            className="h-11 w-11 rounded-lg hover:bg-violet-50 flex items-center justify-center text-violet-600 hover:text-violet-800 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:ring-offset-2">
-                            <i className="fas fa-copy text-sm" aria-hidden="true"></i>
-                          </button>
-                          <button type="button" onClick={() => setConfirmDelete(item)} title={`Delete ${item.title}`} aria-label={`Delete ${item.title}`}
-                            className="h-11 w-11 rounded-lg hover:bg-rose-50 flex items-center justify-center text-rose-600 hover:text-rose-800 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2">
-                            <i className="fas fa-trash text-sm" aria-hidden="true"></i>
-                          </button>
+                          <Tooltip label="Edit">
+                            <button type="button" onClick={() => openEdit(item)} aria-label={`Edit ${item.title}`}
+                              className="h-11 w-11 rounded-lg hover:bg-sky-50 flex items-center justify-center text-sky-700 hover:text-sky-800 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:ring-offset-2">
+                              <i className="fas fa-pen text-sm" aria-hidden="true"></i>
+                            </button>
+                          </Tooltip>
+                          <Tooltip label="Duplicate">
+                            <button type="button" onClick={() => openDuplicate(item)} aria-label={`Duplicate ${item.title}`}
+                              className="h-11 w-11 rounded-lg hover:bg-violet-50 flex items-center justify-center text-violet-600 hover:text-violet-800 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:ring-offset-2">
+                              <i className="fas fa-copy text-sm" aria-hidden="true"></i>
+                            </button>
+                          </Tooltip>
+                          <Tooltip label="Delete">
+                            <button type="button" onClick={() => setConfirmDelete(item)} aria-label={`Delete ${item.title}`}
+                              className="h-11 w-11 rounded-lg hover:bg-rose-50 flex items-center justify-center text-rose-600 hover:text-rose-800 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2">
+                              <i className="fas fa-trash text-sm" aria-hidden="true"></i>
+                            </button>
+                          </Tooltip>
                         </div>
                       </td>
                     </tr>

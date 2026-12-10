@@ -5,6 +5,7 @@ import Modal from "../../components/modals/Modal.jsx";
 import Avatar from "../../components/ui/Avatar.jsx";
 import ConfirmDialog from "../../components/ui/ConfirmDialog.jsx";
 import Toast, { useToast } from "../../components/ui/Toast";
+import Tooltip from "../../components/ui/Tooltip.jsx";
 import useDebounce from "../../hooks/useDebounce.js";
 import { fmtDateTime } from "../../lib/format";
 import { useNotifications } from "../../context/NotificationContext.jsx";
@@ -485,20 +486,26 @@ function AutoReplyPanel({ open, onClose, showToast }) {
                       <p className="text-sm text-slate-600 line-clamp-2">{rule.response}</p>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
-                      <button type="button" onClick={() => setEditing({ ...rule })} title={`Edit rule "${rule.keyword}"`} aria-label={`Edit rule for "${rule.keyword}"`}
-                        className="h-11 w-11 rounded-lg hover:bg-sky-50 flex items-center justify-center text-sky-700 hover:text-sky-800 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:ring-offset-2">
-                        <i className="fas fa-pen text-sm" aria-hidden="true"></i>
-                      </button>
-                      <button type="button" onClick={() => toggleActive(rule)} title={rule.is_active ? `Disable rule "${rule.keyword}"` : `Enable rule "${rule.keyword}"`} aria-label={rule.is_active ? `Disable rule for "${rule.keyword}"` : `Enable rule for "${rule.keyword}"`}
-                        className={`h-11 w-11 rounded-lg flex items-center justify-center transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 ${
-                          rule.is_active ? "hover:bg-amber-50 text-amber-600 hover:text-amber-800 focus-visible:ring-amber-500" : "hover:bg-emerald-50 text-emerald-600 hover:text-emerald-800 focus-visible:ring-emerald-500"
-                        }`}>
-                        <i className={`fas ${rule.is_active ? "fa-toggle-off" : "fa-toggle-on"} text-sm`} aria-hidden="true"></i>
-                      </button>
-                      <button type="button" onClick={() => setDeleteTarget(rule)} title={`Delete rule "${rule.keyword}"`} aria-label={`Delete rule for "${rule.keyword}"`}
-                        className="h-11 w-11 rounded-lg hover:bg-rose-50 flex items-center justify-center text-rose-600 hover:text-rose-800 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2">
-                        <i className="fas fa-trash text-sm" aria-hidden="true"></i>
-                      </button>
+                      <Tooltip label="Edit">
+                        <button type="button" onClick={() => setEditing({ ...rule })} aria-label={`Edit rule for "${rule.keyword}"`}
+                          className="h-11 w-11 rounded-lg hover:bg-sky-50 flex items-center justify-center text-sky-700 hover:text-sky-800 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:ring-offset-2">
+                          <i className="fas fa-pen text-sm" aria-hidden="true"></i>
+                        </button>
+                      </Tooltip>
+                      <Tooltip label={rule.is_active ? "Disable" : "Enable"}>
+                        <button type="button" onClick={() => toggleActive(rule)} aria-label={rule.is_active ? `Disable rule for "${rule.keyword}"` : `Enable rule for "${rule.keyword}"`}
+                          className={`h-11 w-11 rounded-lg flex items-center justify-center transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 ${
+                            rule.is_active ? "hover:bg-amber-50 text-amber-600 hover:text-amber-800 focus-visible:ring-amber-500" : "hover:bg-emerald-50 text-emerald-600 hover:text-emerald-800 focus-visible:ring-emerald-500"
+                          }`}>
+                          <i className={`fas ${rule.is_active ? "fa-toggle-off" : "fa-toggle-on"} text-sm`} aria-hidden="true"></i>
+                        </button>
+                      </Tooltip>
+                      <Tooltip label="Delete">
+                        <button type="button" onClick={() => setDeleteTarget(rule)} aria-label={`Delete rule for "${rule.keyword}"`}
+                          className="h-11 w-11 rounded-lg hover:bg-rose-50 flex items-center justify-center text-rose-600 hover:text-rose-800 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2">
+                          <i className="fas fa-trash text-sm" aria-hidden="true"></i>
+                        </button>
+                      </Tooltip>
                     </div>
                   </div>
                 </div>
@@ -1296,10 +1303,12 @@ export default function AdminMessages() {
                       as restrict above. Front desk reads + replies
                       only. */}
                   {canModerate && (
-                    <button type="button" onClick={() => setDeleteTarget(active)} title="Delete thread" aria-label="Delete thread"
-                      className="h-11 w-11 rounded-lg hover:bg-rose-50 flex items-center justify-center text-rose-600 hover:text-rose-800 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2">
-                      <i className="fas fa-trash text-sm" aria-hidden="true"></i>
-                    </button>
+                    <Tooltip label="Delete thread">
+                      <button type="button" onClick={() => setDeleteTarget(active)} aria-label="Delete thread"
+                        className="h-11 w-11 rounded-lg hover:bg-rose-50 flex items-center justify-center text-rose-600 hover:text-rose-800 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2">
+                        <i className="fas fa-trash text-sm" aria-hidden="true"></i>
+                      </button>
+                    </Tooltip>
                   )}
                 </div>
               </div>
