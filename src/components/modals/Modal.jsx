@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 
 const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
 
-export default function Modal({ open, onClose, maxWidth = "max-w-lg", labelledBy, label, title, children }) {
+export default function Modal({ open, onClose, maxWidth = "max-w-lg", labelledBy, label, title, children, zClass = "z-[9999]" }) {
   // `title` is an alias for `label` — both Owner and Admin shells were
   // already passing `title="Account Settings"` from before label/labelledBy
   // existed. Treat it as a fallback so those callers keep working without
@@ -74,7 +74,7 @@ export default function Modal({ open, onClose, maxWidth = "max-w-lg", labelledBy
     // Click-to-close moves up to the outer, so the dialog needs a
     // stopPropagation to keep clicks inside it from bubbling out.
     <div
-      className="fixed inset-0 z-[9999] overflow-y-auto bg-black/60"
+      className={`fixed inset-0 ${zClass} overflow-y-auto bg-black/60`}
       // Close ONLY when the mousedown AND the click both landed on the
       // backdrop itself, never when a drag started inside the dialog
       // and ended on the backdrop. The latter is what broke the avatar

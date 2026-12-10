@@ -121,7 +121,7 @@ export default function ManifestCaptureModal({ open, booking, onClose, onSaved }
   };
 
   return (
-    <Modal open={open} onClose={onClose} maxWidth="max-w-3xl" label="Guest manifest">
+    <Modal open={open} onClose={onClose} maxWidth="max-w-3xl" label="Guest manifest" zClass="z-[100000]">
       <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
         <div className="flex items-center gap-3">
           <div className="h-9 w-9 rounded-xl bg-indigo-50 text-indigo-700 flex items-center justify-center">
