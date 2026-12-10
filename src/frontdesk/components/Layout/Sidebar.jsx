@@ -20,6 +20,7 @@ const PAGE_TITLES = {
   '/frontdesk/walkin':      'New Walk-in',
   '/frontdesk/records':     'Guest Records',
   '/frontdesk/rooms':       'Rooms',
+  '/frontdesk/on-site':     'On-site Roster',
   '/frontdesk/messages':    'Messages',
   '/frontdesk/reports':     'Reports',
 };
@@ -80,6 +81,7 @@ export default function Sidebar({ children, showTopBar = true }) {
       { path: '/frontdesk/bookings',    icon: 'fa-calendar-check',   label: 'Bookings'      },
       { path: '/frontdesk/billing',     icon: 'fa-receipt',          label: 'Billing'       },
       { path: '/frontdesk/rooms',       icon: 'fa-door-open',        label: 'Rooms'          },
+      { path: '/frontdesk/on-site',     icon: 'fa-id-card',          label: 'On-site Roster' },
       { path: '/frontdesk/records',     icon: 'fa-address-book',     label: 'Guest Records' },
       { path: '/frontdesk/messages',    icon: 'fa-envelope',         label: 'Messages',      badgeKey: 'unreadMessages'  },
       { path: '/frontdesk/reports',     icon: 'fa-chart-bar',        label: 'Reports'       },

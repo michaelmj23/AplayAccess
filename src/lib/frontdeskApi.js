@@ -202,6 +202,15 @@ export async function saveBookingManifest(bookingId, entries) {
   return res.data;
 }
 
+// GET /api/admin/on-site-manifest
+// Flat roster of every person currently Checked In across all bookings.
+// Returns { data: [entries], missing: [bookings-without-manifest],
+// summary: { total_on_site, adults, minors, seniors, ... } }.
+export async function getOnSiteManifest() {
+  const res = await api.get('/api/admin/on-site-manifest');
+  return res.data;
+}
+
 // POST /api/admin/bookings/{id}/checkout
 export async function checkOutBooking(bookingId) {
   const res = await api.post(`/api/admin/bookings/${bookingId}/checkout`);

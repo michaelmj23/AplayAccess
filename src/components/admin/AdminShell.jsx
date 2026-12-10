@@ -21,6 +21,7 @@ const PAGE_TITLES = {
   "/admin/billing":        "Billing",
   "/admin/guest-records":  "Guest Records",
   "/admin/rooms":          "Rooms",
+  "/admin/on-site":        "On-site Roster",
   "/admin/messages":       "Messages",
   "/admin/content":        "Manage Website",
   "/admin/reviews":        "Reviews",
@@ -51,6 +52,7 @@ const MENU = {
     // Guests tab inside /admin/users. /admin/guest-records still
     // resolves so deep-links / muscle-memory bookmarks keep working.
     { path: "/admin/rooms",          icon: "fa-bed",            label: "Rooms" },
+    { path: "/admin/on-site",        icon: "fa-id-card",        label: "On-site Roster" },
   ],
   manage: [
     { path: "/admin/messages",       icon: "fa-envelope",       label: "Messages", badgeKey: "unreadMessages" },

@@ -68,6 +68,7 @@ const FDBilling = lazy(() => import("./frontdesk/components/Billing.jsx"));
 const FDWalkIn = lazy(() => import("./frontdesk/components/WalkIn.jsx"));
 const FDGuestRecords = lazy(() => import("./frontdesk/components/GuestRecords.jsx"));
 const FDRooms = lazy(() => import("./frontdesk/components/Rooms.jsx"));
+const FDOnSite = lazy(() => import("./frontdesk/components/OnSiteRoster.jsx"));
 const FDMessages = lazy(() => import("./frontdesk/components/Messages.jsx"));
 const FDReports = lazy(() => import("./frontdesk/components/Reports.jsx"));
 
@@ -198,6 +199,7 @@ export default function App() {
         <Route path="billing"        element={<FDBilling embedded />} />
         <Route path="guest-records"  element={<FDGuestRecords embedded />} />
         <Route path="rooms"          element={<FDRooms embedded />} />
+        <Route path="on-site"        element={<FDOnSite embedded />} />
 
         {/* Management — owner pages, no embed needed (they render
             shell-less by design, relying on the parent shell) */}
@@ -273,6 +275,14 @@ export default function App() {
         element={
           <RequireFrontdesk>
             <FDRooms />
+          </RequireFrontdesk>
+        }
+      />
+      <Route
+        path="/frontdesk/on-site"
+        element={
+          <RequireFrontdesk>
+            <FDOnSite />
           </RequireFrontdesk>
         }
       />
